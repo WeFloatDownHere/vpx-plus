@@ -132,16 +132,21 @@ index 422ca97..51a9136 100644
     const bool frontendHome = page.empty() && m_player->m_playMode == Player::PlayMode::Frontend;
     m_inGameUI.Open(page.empty() ? (frontendHome ? "frontend/home"s : "homepage"s) : page);
 diff --git a/src/ui/live/ingameui/InGameUI.cpp b/src/ui/live/ingameui/InGameUI.cpp
-index e7577e5..59129b0 100644
+index e7577e5..4231107 100644
 --- a/src/ui/live/ingameui/InGameUI.cpp
 +++ b/src/ui/live/ingameui/InGameUI.cpp
-@@ -407,8 +407,17 @@ void InGameUI::HandlePageInput()
-    m_itemAdjustWasPressed = leftPressed || rightPressed;
- }
+@@ -5,6 +5,9 @@
+ #include "InGameUI.h"
+ #include "ui/live/LiveUI.h"
  
 +// VPX Plus: when set, a newly detected controller gets the default layout and the app shows its own screen
 +void (*g_vplusControllerHook)(const string& deviceName) = nullptr;
 +
+ #include "AudioSettingsPage.h"
+ #include "CabinetSettingsPage.h"
+ #include "DisplayProfileSettingsPage.h"
+@@ -409,6 +412,12 @@ void InGameUI::HandlePageInput()
+ 
  bool InGameUI::ProposeInputLayout(const string& deviceName, const std::function<void(bool, bool)>& handler)
  {
 +   if (g_vplusControllerHook)
