@@ -415,14 +415,6 @@
    },
    {
     "section": "Player",
-    "key": "TouchOverlay",
-    "label": "Touch Overlay",
-    "desc": "Display an overlay showing touch regions",
-    "type": "bool",
-    "def": false
-   },
-   {
-    "section": "Player",
     "key": "RumbleMode",
     "label": "Rumble Mode",
     "desc": "Use rumble motor(s) in attached input devices",

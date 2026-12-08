@@ -13,4 +13,22 @@ public final class VPlusJNI {
     public static native void SetView(int field, float value);
     public static native boolean GetView(float[] out13);
     public static native void EndViewEdit();
+
+    // engine -> app requests (menu, new controller, touch hint), delivered to the in-game overlay
+    public static native void Install();
+    public static void onEngine(String what, String arg) { org.vpinball.app.plus.GameOverlay.onEngine(what, arg); }
+
+    public static native void SetHideTableDmd(boolean hide);
+    public static native void SetControllerLayout(boolean triggerFlippers, boolean applyNow);
+    public static native String[] Controllers();
+    /** "index|label|buttons" for each input action */
+    public static native String[] ListActions();
+    public static native void StartCapture();
+    public static native int PollCapture();
+    public static native void CancelCapture();
+    public static native void AssignCapture(int index, boolean add);
+    /** mode 0 clears, 1 restores the default */
+    public static native void ResetAction(int index, int mode);
+    public static native void SetTouchOverlay(boolean show);
+    public static native void FlashTouchAreas(int ms);
 }

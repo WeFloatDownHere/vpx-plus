@@ -5,12 +5,18 @@
 #include "core/extern.h"
 #include "parts/pintable.h"
 #include "renderer/Renderer.h"
+#include "ui/live/LiveUI.h"
 
 #include "plugins/MsgPluginManager.h"
 #include "plugins/ControllerPlugin.h"
 #include "plugins/ColorSpace.h"
 
+#include "core/SettingsService.h"
+#include "input/InputManager.h"
+#include "input/InputAction.h"
+
 #include <SDL3/SDL_init.h>
+#include <SDL3/SDL_system.h>
 #include <jni.h>
 #include <atomic>
 #include <mutex>
@@ -79,7 +85,211 @@ void VPlusRegisterPlugins(MsgPI::MsgPluginManager& manager)
 
 static std::atomic<int> s_staticPrepassOff { 0 };
 
+// ------------------------------------------------------------------------------------------------
+// Engine -> app notifications (menu requests, new controllers, touch hint)
+
+bool g_vplusTriggerFlippers = false;
+bool g_vplusHideTableDMD = false;
+extern bool (*g_vplusOpenMenuHook)(const string& page);
+extern void (*g_vplusControllerHook)(const string& deviceName);
+extern void (*g_vplusTouchHintHook)();
+
+static jclass s_vplusClass = nullptr;
+static jmethodID s_onEngine = nullptr;
+
+static void NotifyApp(const char* what, const string& arg)
+{
+   if (!s_vplusClass || !s_onEngine)
+      return;
+   JNIEnv* env = (JNIEnv*)SDL_GetAndroidJNIEnv();
+   if (!env)
+      return;
+   jstring jw = env->NewStringUTF(what);
+   jstring ja = env->NewStringUTF(arg.c_str());
+   env->CallStaticVoidMethod(s_vplusClass, s_onEngine, jw, ja);
+   env->DeleteLocalRef(jw);
+   env->DeleteLocalRef(ja);
+   if (env->ExceptionCheck())
+      env->ExceptionClear();
+}
+
+static bool OnOpenMenu(const string& page) { NotifyApp("menu", page); return true; }
+static void OnController(const string& name) { NotifyApp("controller", name); }
+static void OnTouchHint() { NotifyApp("touchhint", ""s); }
+
+template <typename F> static void RunOnMain(F&& f)
+{
+   auto* fn = new std::function<void()>(std::forward<F>(f));
+   SDL_RunOnMainThread([](void* ud) {
+      auto* p = static_cast<std::function<void()>*>(ud);
+      (*p)();
+      delete p;
+   }, fn, true);
+}
+
+static bool IsVR(const string& label)
+{
+   return label.rfind("VR ", 0) == 0 || label.find("VR View") != string::npos;
+}
+
 extern "C" {
+
+JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_Install(JNIEnv* env, jclass cls)
+{
+   if (!s_vplusClass)
+   {
+      s_vplusClass = (jclass)env->NewGlobalRef(cls);
+      s_onEngine = env->GetStaticMethodID(cls, "onEngine", "(Ljava/lang/String;Ljava/lang/String;)V");
+   }
+   g_vplusOpenMenuHook = &OnOpenMenu;
+   g_vplusControllerHook = &OnController;
+   g_vplusTouchHintHook = &OnTouchHint;
+}
+
+JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_SetHideTableDmd(JNIEnv*, jclass, jboolean hide) { g_vplusHideTableDMD = hide; }
+
+// Flippers on triggers (true) or shoulder buttons (false); re-applies the default layout to connected controllers
+JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_SetControllerLayout(JNIEnv*, jclass, jboolean triggers, jboolean apply)
+{
+   g_vplusTriggerFlippers = triggers;
+   if (!apply)
+      return;
+   RunOnMain([]() {
+      if (!g_pplayer)
+         return;
+      InputManager& im = g_pplayer->m_pininput;
+      for (uint16_t id : im.GetAllDevices())
+         if (im.GetDeviceType(id) == InputManager::DeviceType::Joystick && im.IsDeviceConnected(id) && im.HasDeviceDefaultMapping(id))
+            im.ApplyDefaultDeviceMapping(id);
+   });
+}
+
+// Connected controllers as "name" entries
+JNIEXPORT jobjectArray JNICALL Java_org_vpinball_app_jni_VPlusJNI_Controllers(JNIEnv* env, jclass)
+{
+   vector<string> names;
+   RunOnMain([&names]() {
+      if (!g_pplayer)
+         return;
+      InputManager& im = g_pplayer->m_pininput;
+      for (uint16_t id : im.GetAllDevices())
+         if (im.GetDeviceType(id) == InputManager::DeviceType::Joystick && im.IsDeviceConnected(id))
+            names.push_back(im.GetDeviceName(id));
+   });
+   jobjectArray arr = env->NewObjectArray((jsize)names.size(), env->FindClass("java/lang/String"), nullptr);
+   for (size_t i = 0; i < names.size(); i++)
+   {
+      jstring s = env->NewStringUTF(names[i].c_str());
+      env->SetObjectArrayElement(arr, (jsize)i, s);
+      env->DeleteLocalRef(s);
+   }
+   return arr;
+}
+
+// Input actions as "index|label|current buttons" (VR-only actions left out)
+JNIEXPORT jobjectArray JNICALL Java_org_vpinball_app_jni_VPlusJNI_ListActions(JNIEnv* env, jclass)
+{
+   vector<string> rows;
+   RunOnMain([&rows]() {
+      if (!g_pplayer)
+         return;
+      const auto& actions = g_pplayer->m_pininput.GetInputActions();
+      for (size_t i = 0; i < actions.size(); i++)
+      {
+         const string& label = actions[i]->GetLabel();
+         if (label.empty() || IsVR(label))
+            continue;
+         rows.push_back(std::to_string(i) + '|' + label + '|' + actions[i]->GetMappingLabel());
+      }
+   });
+   jobjectArray arr = env->NewObjectArray((jsize)rows.size(), env->FindClass("java/lang/String"), nullptr);
+   for (size_t i = 0; i < rows.size(); i++)
+   {
+      jstring s = env->NewStringUTF(rows[i].c_str());
+      env->SetObjectArrayElement(arr, (jsize)i, s);
+      env->DeleteLocalRef(s);
+   }
+   return arr;
+}
+
+JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_StartCapture(JNIEnv*, jclass)
+{
+   RunOnMain([]() { if (g_pplayer) g_pplayer->m_pininput.StartButtonCapture(); });
+}
+
+// 1 when a button (or chord) has been captured
+JNIEXPORT jint JNICALL Java_org_vpinball_app_jni_VPlusJNI_PollCapture(JNIEnv*, jclass)
+{
+   int r = 0;
+   RunOnMain([&r]() { r = g_pplayer && g_pplayer->m_pininput.IsButtonCaptureDone() ? 1 : 0; });
+   return r;
+}
+
+JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_CancelCapture(JNIEnv*, jclass)
+{
+   RunOnMain([]() { if (g_pplayer) g_pplayer->m_pininput.EndButtonCapture(); });
+}
+
+// Assigns the captured buttons to an action (replacing its mapping, or adding to it)
+JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_AssignCapture(JNIEnv*, jclass, jint index, jboolean add)
+{
+   RunOnMain([index, add]() {
+      if (!g_pplayer)
+         return;
+      InputManager& im = g_pplayer->m_pininput;
+      const auto& actions = im.GetInputActions();
+      if (index >= 0 && (size_t)index < actions.size() && im.IsButtonCaptureDone())
+      {
+         const vector<ButtonMapping> capture = im.GetButtonCapture();
+         if (!add)
+            actions[index]->ClearMapping();
+         actions[index]->AddMapping(capture);
+         Settings& settings = g_settingsService.GetAppSettings();
+         actions[index]->SaveMapping(settings);
+         settings.Save();
+      }
+      im.EndButtonCapture();
+   });
+}
+
+// mode 0: clear, 1: back to default
+JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_ResetAction(JNIEnv*, jclass, jint index, jint mode)
+{
+   RunOnMain([index, mode]() {
+      if (!g_pplayer)
+         return;
+      const auto& actions = g_pplayer->m_pininput.GetInputActions();
+      if (index < 0 || (size_t)index >= actions.size())
+         return;
+      if (mode == 0)
+         actions[index]->ClearMapping();
+      else
+         actions[index]->SetMapping(actions[index]->GetDefaultMappingString());
+      Settings& settings = g_settingsService.GetAppSettings();
+      actions[index]->SaveMapping(settings);
+      settings.Save();
+   });
+}
+
+// Shows the touch areas always (saved), or not
+JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_SetTouchOverlay(JNIEnv*, jclass, jboolean show)
+{
+   RunOnMain([show]() {
+      g_settingsService.GetAppSettings().SetPlayer_TouchOverlay(show, false);
+      g_settingsService.GetAppSettings().Save();
+      if (g_pplayer && g_pplayer->m_liveUI)
+         g_pplayer->m_liveUI->ShowTouchOverlay(show);
+   });
+}
+
+// Highlights the touch areas for a while
+JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_FlashTouchAreas(JNIEnv*, jclass, jint ms)
+{
+   RunOnMain([ms]() {
+      if (g_pplayer && g_pplayer->m_liveUI)
+         g_pplayer->m_liveUI->ShowTouchOverlayHint((uint64_t)ms);
+   });
+}
 
 // Copies the current DMD frame.
 // info: [0] width, [1] height, [2] format (0 = luminance 0..255, 1 = ARGB colour), [3] frame id.

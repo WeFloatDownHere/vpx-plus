@@ -48,8 +48,11 @@ public final class TransferPanel {
         col.addView(header(a, "Where things go"));
         LinearLayout w = card(a);
         w.setPadding(px(a, 14), px(a, 10), px(a, 14), px(a, 12));
-        String[][] rows = {{".vpx, .directb2s, images, .ini", "tables/"}, {"ROM .zip (short names like afm_113b.zip)", "tables/pinmame/roms/"},
-                {".cRZ, .pal, .vni colour files", "pinmame/altcolor/<rom>/"}, {".nv", "pinmame/nvram/"}, {".mp3, .ogg", "music/"}};
+        String pmRel = Vpx.relative(a, Vpx.activePinmame(a));
+        if (pmRel.length() > 0) pmRel += "/";
+        String[][] rows = {{"Zipped downloads (table packs)", "Unpacked and sorted automatically"}, {".vpx, .directb2s, images, .ini", Vpx.relative(a, Vpx.tablesDir(a)) + "/"},
+                {"ROM .zip (short names like afm_113b.zip)", pmRel + "ROMs/"},
+                {".cRZ, .pal, .vni colour files", pmRel + "altcolor/<rom>/"}, {".nv", pmRel + "nvram/"}, {".mp3, .ogg", "music/"}};
         for (int i = 0; i < rows.length; i++) {
             if (i > 0) w.addView(divider(a));
             LinearLayout r = new LinearLayout(a);

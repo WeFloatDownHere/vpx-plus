@@ -1,6 +1,7 @@
 package org.vpinball.app.plus;
 
 import android.graphics.Color;
+import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -33,6 +34,7 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
     @Override protected String[] getLibraries() { return new String[]{"vpinball"}; }
 
     @Override protected void onCreate(Bundle savedInstanceState) {
+        Ui.applyTheme(this);
         super.onCreate(savedInstanceState);
         running = this;
         path = getIntent().getStringExtra("path");
@@ -50,6 +52,14 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
                     new android.window.OnBackInvokedCallback() { public void onBackInvoked() { if (overlay != null) overlay.openMenuFromBack(); } });
         }
         showLoading();
+        // a ROM that has never run here starts with empty machine memory (factory setup)
+        try {
+            Vpx.Table t = null;
+            for (Vpx.Table x : Vpx.listTables(this)) if (x.base.equals(table)) { t = x; break; }
+            String rom = t != null ? Meta.cachedRom(this, t.vpx) : null;
+            if (rom != null && overlay != null) overlay.setFirstBoot(!Vpx.hasNvram(this, rom));
+        } catch (Throwable ignored) {}
+        try { org.vpinball.app.jni.VPlusJNI.SetHideTableDmd(DmdPanel.overlayFor(this, table) && Vpx.prefs(this).getBoolean("hideTableDmd", true) && !Vpx.prefs(this).getBoolean("ovHidden:" + table, false)); } catch (Throwable ignored) {}
         // let SDL create its surface before the table starts loading
         ui.postDelayed(new Runnable() { public void run() {
             if (path != null && !closed) Engine.play(path);
@@ -60,8 +70,17 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
-        box.setBackgroundColor(0xFF0B0907);
+        box.setBackgroundColor(Ui.BG);
         box.setClickable(true);
+        try {
+            android.graphics.Bitmap logo = android.graphics.BitmapFactory.decodeStream(getAssets().open("plus_logo.png"));
+            android.widget.ImageView iv = new android.widget.ImageView(this);
+            iv.setImageBitmap(logo);
+            iv.setAdjustViewBounds(true);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(Ui.px(this, 220), ViewGroup.LayoutParams.WRAP_CONTENT);
+            llp.bottomMargin = Ui.px(this, 28);
+            box.addView(iv, llp);
+        } catch (Exception ignored) {}
         Meta.Info info = Meta.info(this, table);
         TextView name = Ui.text(this, info.name, 22, Ui.INK, true);
         name.setGravity(Gravity.CENTER);
@@ -125,16 +144,26 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
         }
     }
 
+    /** Back to the library's table list (or straight into the table again when "Restart" was chosen). */
     private void close() {
         if (closed) return;
         closed = true;
         if (overlay != null) overlay.shutdown();
-        ui.postDelayed(new Runnable() { public void run() { finish(); } }, 300);
+        ui.postDelayed(new Runnable() { public void run() {
+            Intent home = new Intent(PlayActivity.this, HomeActivity.class);
+            home.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            home.putExtra("tab", 0);
+            startActivity(home);
+            finish();
+        } }, 300);
     }
 
-    /** Back opens the game menu instead of leaving the table. */
+    /** Back opens the game menu; controller keys drive the menu while it is open (and never reach the game then). */
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
-        if (overlay != null && overlay.onKey(e)) return true;
+        if (overlay != null) {
+            if (Pad.isPadKey(e) && overlay.onPadKey(e)) return true;
+            if (overlay.onKey(e)) return true;
+        }
         return super.dispatchKeyEvent(e);
     }
 

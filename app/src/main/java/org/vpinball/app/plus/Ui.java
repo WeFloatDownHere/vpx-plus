@@ -15,7 +15,6 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -24,9 +23,39 @@ import java.util.Locale;
 
 /** Shared look: colours, text, cards, and setting rows. */
 public final class Ui {
-    public static final int BG = 0xFF0D0A08, SURFACE = 0xFF17120E, SURFACE2 = 0xFF211A14, EDGE = 0xFF31271F;
-    public static final int INK = 0xFFF3ECE4, MUTE = 0xFFB3A597, FAINT = 0xFF7D7064;
-    public static final int ACCENT = 0xFFFF7A3D, ACCENT_INK = 0xFF1A0B04, GOOD = 0xFF7BD88F, BAD = 0xFFFF6B5E, CHANGED = 0xFFFFC15E;
+    // Colours come from the chosen theme (Ui.applyTheme); defaults are the VPX Plus blue.
+    public static int BG = 0xFF070A12, SURFACE = 0xFF101624, SURFACE2 = 0xFF172033, EDGE = 0xFF243049;
+    public static int INK = 0xFFEAF0FA, MUTE = 0xFF9AA8C0, FAINT = 0xFF66738C;
+    public static int ACCENT = 0xFF3FA2FF, ACCENT_INK = 0xFF03101F;
+    public static final int GOOD = 0xFF7BD88F, BAD = 0xFFFF6B5E, CHANGED = 0xFFFFC15E;
+
+    /** name, then BG, SURFACE, SURFACE2, EDGE, INK, MUTE, FAINT, ACCENT, ACCENT_INK */
+    public static final Object[][] THEMES = {
+        {"Neon blue", 0xFF070A12, 0xFF101624, 0xFF172033, 0xFF243049, 0xFFEAF0FA, 0xFF9AA8C0, 0xFF66738C, 0xFF3FA2FF, 0xFF03101F},
+        {"Classic amber", 0xFF0D0A08, 0xFF17120E, 0xFF211A14, 0xFF31271F, 0xFFF3ECE4, 0xFFB3A597, 0xFF7D7064, 0xFFFF7A3D, 0xFF1A0B04},
+        {"Arcade red", 0xFF0E0707, 0xFF1A0E0F, 0xFF251416, 0xFF3A2024, 0xFFF7EAEA, 0xFFC09FA2, 0xFF86686B, 0xFFFF3B4E, 0xFF1A0306},
+        {"Toxic green", 0xFF060B07, 0xFF0E1710, 0xFF142017, 0xFF1F3323, 0xFFE8F7EA, 0xFF9DBBA2, 0xFF67836C, 0xFF3BE36A, 0xFF021A08},
+        {"Purple haze", 0xFF0A0710, 0xFF15101F, 0xFF1D162B, 0xFF2E2442, 0xFFF0EAFA, 0xFFAD9FC6, 0xFF76698D, 0xFFB46BFF, 0xFF12031F},
+        {"Synthwave", 0xFF0B0612, 0xFF170D22, 0xFF21122F, 0xFF3A1D4C, 0xFFFBEAF7, 0xFFC79DC0, 0xFF8C6687, 0xFFFF3FB4, 0xFF1F0316},
+        {"Gold", 0xFF0C0A05, 0xFF17140B, 0xFF201C10, 0xFF352E1A, 0xFFF7F2E4, 0xFFC2B48F, 0xFF877B5C, 0xFFFFC93C, 0xFF1A1302},
+        {"Chrome", 0xFF0A0A0B, 0xFF151517, 0xFF1E1E21, 0xFF323236, 0xFFF2F2F4, 0xFFA9A9B0, 0xFF707077, 0xFFD8DCE6, 0xFF111114},
+    };
+
+    public static int themeIndex(Context c) {
+        int i = Vpx.prefs(c).getInt("theme", 0);
+        return i >= 0 && i < THEMES.length ? i : 0;
+    }
+
+    public static void applyTheme(Context c) {
+        Object[] t = THEMES[themeIndex(c)];
+        BG = (Integer) t[1]; SURFACE = (Integer) t[2]; SURFACE2 = (Integer) t[3]; EDGE = (Integer) t[4];
+        INK = (Integer) t[5]; MUTE = (Integer) t[6]; FAINT = (Integer) t[7]; ACCENT = (Integer) t[8]; ACCENT_INK = (Integer) t[9];
+    }
+
+    /** In-game menu opacity, 40..100 (%). */
+    public static int menuOpacity(Context c) { return Math.max(40, Math.min(100, Vpx.prefs(c).getInt("menuOpacity", 94))); }
+
+    public static int withAlpha(int color, int pct) { return (color & 0x00FFFFFF) | (Math.round(255 * pct / 100f) << 24); }
 
     public static int px(Context c, float dp) { return (int) (dp * c.getResources().getDisplayMetrics().density + 0.5f); }
 
@@ -88,6 +117,7 @@ public final class Ui {
 
     public static TextView chip(Context c, String s, boolean on, final Runnable r) {
         TextView b = text(c, s, 14, on ? ACCENT_INK : INK, on);
+        b.setFocusable(true);
         b.setGravity(Gravity.CENTER);
         b.setMinHeight(px(c, 38));
         b.setPadding(px(c, 14), 0, px(c, 14), 0);
@@ -105,14 +135,94 @@ public final class Ui {
 
     public static void toast(Context c, String s) { Toast.makeText(c, s, Toast.LENGTH_SHORT).show(); }
 
-    public static AlertDialog.Builder dialog(Context c) {
-        return new AlertDialog.Builder(c, android.R.style.Theme_DeviceDefault_Dialog_Alert);
+    /**
+     * A popup in the app's own style (same fonts, colours and buttons everywhere). buttons: label, action (null closes);
+     * the first one is the main action. Returns the dialog.
+     */
+    public static android.app.Dialog popup(final Context c, String title, CharSequence message, View body, Object... buttons) {
+        final android.app.Dialog d = new android.app.Dialog(c);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(px(c, 20), px(c, 18), px(c, 20), px(c, 16));
+        col.setBackground(round(SURFACE, EDGE, px(c, 20), px(c, 1)));
+        if (title != null) col.addView(text(c, title, 20, INK, true));
+        if (message != null) {
+            TextView m = text(c, message, 15, MUTE, false);
+            m.setPadding(0, px(c, 6), 0, 0);
+            col.addView(m);
+        }
+        if (body != null) {
+            android.widget.ScrollView sv = new android.widget.ScrollView(c);
+            sv.addView(body);
+            col.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1) {{ topMargin = px(c, 10); }});
+        }
+        if (buttons.length > 0) {
+            Flow row = new Flow(c);
+            for (int i = 0; i < buttons.length; i += 2) {
+                final Runnable r = (Runnable) buttons[i + 1];
+                row.addView(button(c, (String) buttons[i], i == 0, new Runnable() { public void run() { d.dismiss(); if (r != null) r.run(); } }));
+            }
+            col.addView(row, fullWidth(c, 16));
+        }
+        Ui.MaxHeight cap = new Ui.MaxHeight(c);
+        cap.addView(col, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        cap.setMax((int) (c.getResources().getDisplayMetrics().heightPixels * 0.86f));
+        d.setContentView(cap);
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            d.getWindow().setLayout(Math.min(c.getResources().getDisplayMetrics().widthPixels - px(c, 24), px(c, 520)), ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        Pad.prepare(col);
+        d.show();
+        return d;
     }
 
     public static void confirm(Context c, String title, String msg, String ok, final Runnable r) {
-        dialog(c).setTitle(title).setMessage(msg).setNegativeButton("Cancel", null)
-                .setPositiveButton(ok, new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { r.run(); } }).show();
+        popup(c, title, msg, null, ok, r, "Cancel", null);
     }
+
+    /** An on/off switch drawn in the app's style (the platform switch is invisible in some themes). */
+    public static final class ToggleView extends View {
+        private boolean on;
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        public ToggleView(Context c, boolean on) { super(c); this.on = on; setFocusable(false); }
+        public void set(boolean v) { on = v; invalidate(); }
+        public boolean on() { return on; }
+        @Override protected void onMeasure(int ws, int hs) { setMeasuredDimension(px(getContext(), 52), px(getContext(), 30)); }
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            float w = getWidth(), h = getHeight(), r = h / 2;
+            p.setColor(on ? ACCENT : 0xFF3A3F4A);
+            cv.drawRoundRect(0, 0, w, h, r, r, p);
+            p.setColor(on ? ACCENT_INK : 0xFFDADDE4);
+            float cx = on ? w - r : r;
+            cv.drawCircle(cx, r, r - px(getContext(), 4), p);
+        }
+    }
+
+    /** A full-width row with a title, optional note and a toggle; tapping anywhere flips it. */
+    public static View toggleRow(Context c, String title, String note, boolean on, final ToggleListener l) {
+        LinearLayout row = new LinearLayout(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(px(c, 52));
+        row.setPadding(0, px(c, 8), 0, px(c, 8));
+        LinearLayout tx = new LinearLayout(c);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.addView(text(c, title, 16, INK, false));
+        if (note != null) tx.addView(text(c, note, 13, MUTE, false));
+        row.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        final ToggleView tv = new ToggleView(c, on);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = px(c, 12);
+        row.addView(tv, lp);
+        row.setContentDescription(title);
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { tv.set(!tv.on()); l.set(tv.on()); } });
+        return row;
+    }
+
+    public interface ToggleListener { void set(boolean on); }
 
     /** A horizontally wrapping row (simple flow layout). */
     public static final class Flow extends ViewGroup {
@@ -174,189 +284,7 @@ public final class Ui {
         }
     }
 
-    // ================================================================== settings engine
-    public static final int BOOL = 0, CHOICE = 1, SLIDER = 2, NUMBER = 3;
-
-    /** One INI-backed setting. */
-    public static final class Def {
-        public final String section, key, title, desc;
-        public int type;
-        public boolean invert;               // BOOL: on-screen "on" means key = 0
-        public boolean defBool;
-        public float[] values; public String[] labels;  // CHOICE
-        public float min, max, step, def, scale = 1f; public String unit = ""; public boolean percent; // SLIDER/NUMBER
-        public boolean noInherit;            // table setting with no app-wide value (table's own value applies)
-
-        public Def(String section, String key, String title, String desc) {
-            this.section = section; this.key = key; this.title = title; this.desc = desc;
-        }
-        public static Def bool(String s, String k, String title, String desc, boolean def) {
-            Def d = new Def(s, k, title, desc); d.type = BOOL; d.defBool = def; return d;
-        }
-        public static Def choice(String s, String k, String title, String desc, float[] values, String[] labels, float def) {
-            Def d = new Def(s, k, title, desc); d.type = CHOICE; d.values = values; d.labels = labels; d.def = def; return d;
-        }
-        public static Def slider(String s, String k, String title, String desc, float min, float max, float step, float def) {
-            Def d = new Def(s, k, title, desc); d.type = SLIDER; d.min = min; d.max = max; d.step = step; d.def = def; return d;
-        }
-        public Def inverted() { invert = true; return this; }
-        public Def pct() { percent = true; return this; }
-        public Def unit(String u) { unit = u; return this; }
-        public Def stored(float k) { scale = k; return this; }   // stored = shown * scale
-        public Def own() { noInherit = true; return this; }
-
-        public String format(float shown) {
-            if (type == CHOICE) {
-                for (int i = 0; i < values.length; i++) if (Math.abs(values[i] - shown) < 1e-4) return labels[i];
-                return Ini.fmt(shown);
-            }
-            if (type == BOOL) return shown != 0 ? "On" : "Off";
-            if (percent) return Math.round(shown * 100) + "%";
-            return (step >= 1 ? String.valueOf(Math.round(shown)) : String.format(Locale.US, step >= 0.1f ? "%.1f" : "%.2f", shown)) + unit;
-        }
-    }
-
-    /** Where values live: ini to edit, optional parent ini that supplies inherited values (table → app). */
-    public interface Store {
-        Ini ini();
-        Ini parent();
-        void changed();
-    }
-
-    /** Builds a row for a setting; rebuild() re-renders it in place after a change. */
-    public static View row(final Activity a, final Def d, final Store st) {
-        final FrameLayout holder = new FrameLayout(a);
-        Runnable[] rebuild = new Runnable[1];
-        rebuild[0] = new Runnable() { public void run() { holder.removeAllViews(); holder.addView(buildRow(a, d, st, this)); } };
-        rebuild[0].run();
-        return holder;
-    }
-
-    static float shownValue(Def d, Ini ini) {
-        if (d.type == BOOL) {
-            boolean b = ini.getBool(d.section, d.key, d.invert ? !d.defBool : d.defBool);
-            return (d.invert ? !b : b) ? 1 : 0;
-        }
-        return ini.getFloat(d.section, d.key, d.def * d.scale) / d.scale;
-    }
-
-    static View buildRow(final Activity a, final Def d, final Store st, final Runnable rebuild) {
-        final Ini ini = st.ini();
-        final Ini parent = st.parent();
-        final boolean isSet = ini.has(d.section, d.key);
-        final boolean inherits = parent != null && !d.noInherit;
-        float value = isSet ? shownValue(d, ini) : (inherits ? shownValue(d, parent) : (d.type == BOOL ? (d.defBool ? 1 : 0) : d.def));
-        final boolean tableOwn = parent != null && d.noInherit && !isSet;
-
-        LinearLayout row = new LinearLayout(a);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(0, px(a, 10), 0, px(a, 10));
-
-        LinearLayout top = new LinearLayout(a);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout texts = new LinearLayout(a);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        TextView t = text(a, d.title, 16, INK, false);
-        texts.addView(t);
-        String sub = d.desc;
-        String status;
-        if (tableOwn) status = "Uses the table's own value";
-        else if (!isSet && inherits) status = "Same as app settings: " + d.format(value);
-        else if (!isSet) status = null;
-        else status = null;
-        if (sub != null && sub.length() > 0) texts.addView(text(a, sub, 13, MUTE, false));
-        if (status != null) texts.addView(text(a, status, 13, FAINT, false));
-        top.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-
-        if (isSet) {
-            TextView reset = text(a, "Reset", 13, CHANGED, true);
-            reset.setPadding(px(a, 12), px(a, 10), px(a, 4), px(a, 10));
-            reset.setContentDescription("Reset " + d.title);
-            reset.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
-                ini.remove(d.section, d.key); ini.save(); st.changed(); rebuild.run();
-            } });
-            top.addView(reset);
-        }
-
-        if (d.type == BOOL) {
-            final Switch sw = new Switch(a);
-            sw.setChecked(value != 0);
-            sw.setThumbTintList(ColorStateList.valueOf(value != 0 ? ACCENT : 0xFFCFC4B8));
-            sw.setTrackTintList(ColorStateList.valueOf(value != 0 ? 0x88FF7A3D : 0x55FFFFFF));
-            sw.setContentDescription(d.title);
-            sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-                public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                    ini.set(d.section, d.key, d.invert ? !on : on); ini.save(); st.changed(); rebuild.run();
-                }
-            });
-            top.addView(sw);
-            row.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { sw.toggle(); } });
-            row.addView(top);
-            return row;
-        }
-
-        if (d.type == CHOICE) {
-            row.addView(top);
-            Flow f = new Flow(a);
-            for (int i = 0; i < d.values.length; i++) {
-                final float v = d.values[i];
-                f.addView(chip(a, d.labels[i], !tableOwn && Math.abs(v - value) < 1e-4, new Runnable() { public void run() {
-                    ini.set(d.section, d.key, Ini.fmt(v * d.scale)); ini.save(); st.changed(); rebuild.run();
-                } }));
-            }
-            LinearLayout.LayoutParams lp = fullWidth(a, 8);
-            row.addView(f, lp);
-            return row;
-        }
-
-        // SLIDER
-        final TextView val = text(a, tableOwn ? "Not set" : d.format(value), 15, isSet ? CHANGED : INK, true);
-        val.setPadding(px(a, 10), 0, 0, 0);
-        top.addView(val);
-        row.addView(top);
-        if (tableOwn) {
-            TextView set = button(a, "Customise", false, new Runnable() { public void run() {
-                ini.set(d.section, d.key, Ini.fmt(((d.min + d.max) / 2f) * d.scale)); ini.save(); st.changed(); rebuild.run();
-            } });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = px(a, 8);
-            row.addView(set, lp);
-            return row;
-        }
-        final int steps = Math.max(1, Math.round((d.max - d.min) / d.step));
-        final SeekBar sb = new SeekBar(a);
-        sb.setMax(steps);
-        sb.setProgress(Math.max(0, Math.min(steps, Math.round((value - d.min) / d.step))));
-        sb.setProgressTintList(ColorStateList.valueOf(ACCENT));
-        sb.setThumbTintList(ColorStateList.valueOf(INK));
-        sb.setContentDescription(d.title);
-        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar s, int p, boolean user) {
-                if (user) { val.setText(d.format(d.min + p * d.step)); val.setTextColor(CHANGED); }
-            }
-            public void onStartTrackingTouch(SeekBar s) {}
-            public void onStopTrackingTouch(SeekBar s) {
-                float v = d.min + s.getProgress() * d.step;
-                ini.set(d.section, d.key, Ini.fmt(v * d.scale)); ini.save(); st.changed(); rebuild.run();
-            }
-        });
-        // finer control: - / + buttons
-        LinearLayout sl = new LinearLayout(a);
-        sl.setGravity(Gravity.CENTER_VERTICAL);
-        sl.addView(stepBtn(a, "−", new Runnable() { public void run() { nudge(d, ini, st, sb, -1, rebuild); } }));
-        sl.addView(sb, new LinearLayout.LayoutParams(0, px(a, 44), 1));
-        sl.addView(stepBtn(a, "+", new Runnable() { public void run() { nudge(d, ini, st, sb, 1, rebuild); } }));
-        row.addView(sl, fullWidth(a, 4));
-        return row;
-    }
-
-    static void nudge(Def d, Ini ini, Store st, SeekBar sb, int dir, Runnable rebuild) {
-        int p = Math.max(0, Math.min(sb.getMax(), sb.getProgress() + dir));
-        float v = d.min + p * d.step;
-        ini.set(d.section, d.key, Ini.fmt(v * d.scale)); ini.save(); st.changed(); rebuild.run();
-    }
-
-    static TextView stepBtn(Context c, String s, final Runnable r) {
+    public static TextView stepBtn(Context c, String s, final Runnable r) {
         TextView b = text(c, s, 20, INK, true);
         b.setGravity(Gravity.CENTER);
         b.setMinWidth(px(c, 44));
@@ -365,65 +293,6 @@ public final class Ui {
         b.setContentDescription(s.equals("+") ? "Increase" : "Decrease");
         b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { r.run(); } });
         return b;
-    }
-
-    /**
-     * Renders setting groups: normal groups as a header plus a card; groups whose title starts with "+"
-     * are folded under one "More settings" row, so the first view stays short but nothing is lost.
-     */
-    public static void defsInto(final Activity a, LinearLayout parent, List<Object> defs, Store st, boolean inGame, final String foldKey) {
-        final LinearLayout more = new LinearLayout(a);
-        more.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout target = parent, card = null;
-        boolean first = true, anyMore = false;
-        for (Object o : defs) {
-            if (o instanceof String) {
-                String title = (String) o;
-                if (title.startsWith("+")) { target = more; title = title.substring(1); anyMore = true; }
-                TextView h = inGame ? text(a, title, 16, INK, true) : header(a, title);
-                if (inGame) h.setPadding(px(a, 2), px(a, 16), 0, px(a, 6));
-                target.addView(h);
-                card = card(a);
-                if (inGame) card.setBackground(round(0xFF1C1611, 0xFF31271F, px(a, 14), px(a, 1)));
-                target.addView(card);
-                first = true;
-                continue;
-            }
-            if (card == null) continue;
-            if (!first) card.addView(divider(a));
-            first = false;
-            card.addView(row(a, (Def) o, st));
-        }
-        if (!anyMore) return;
-        final boolean[] open = {openFolds.contains(foldKey)};
-        final TextView toggle = text(a, "", 15, ACCENT, true);
-        toggle.setMinHeight(px(a, 48));
-        toggle.setGravity(Gravity.CENTER_VERTICAL);
-        toggle.setPadding(px(a, 4), px(a, 8), 0, 0);
-        final Runnable sync = new Runnable() { public void run() {
-            toggle.setText(open[0] ? "Fewer settings  ▴" : "More settings  ▾");
-            more.setVisibility(open[0] ? View.VISIBLE : View.GONE);
-        } };
-        toggle.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
-            open[0] = !open[0];
-            if (open[0]) openFolds.add(foldKey); else openFolds.remove(foldKey);
-            sync.run();
-        } });
-        sync.run();
-        parent.addView(toggle);
-        parent.addView(more);
-    }
-
-    private static final java.util.Set<String> openFolds = new java.util.HashSet<String>();
-
-    /** A card holding several setting rows separated by dividers. */
-    public static LinearLayout group(Activity a, Store st, List<Def> defs) {
-        LinearLayout c = card(a);
-        for (int i = 0; i < defs.size(); i++) {
-            if (i > 0) c.addView(divider(a));
-            c.addView(row(a, defs.get(i), st));
-        }
-        return c;
     }
 
     public static String ellipsize(String s, int n) { return s.length() <= n ? s : s.substring(0, n - 1) + "…"; }

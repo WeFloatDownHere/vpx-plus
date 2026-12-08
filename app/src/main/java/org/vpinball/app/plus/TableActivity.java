@@ -38,6 +38,7 @@ public final class TableActivity extends Activity {
     private boolean heroLoading;
 
     @Override protected void onCreate(Bundle b) {
+        Ui.applyTheme(this);
         super.onCreate(b);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
@@ -77,7 +78,17 @@ public final class TableActivity extends Activity {
     }
 
 
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        if (Pad.screenKey(this, e, null, null)) return true;
+        return super.dispatchKeyEvent(e);
+    }
+
     void render() {
+        renderInner();
+        Pad.prepare(col);
+    }
+
+    void renderInner() {
         col.removeAllViews();
         // back
         TextView back = text(this, "‹  Tables", 16, MUTE, true);
@@ -143,7 +154,7 @@ public final class TableActivity extends Activity {
             else {
                 File pm = Vpx.activePinmame(this);
                 statusRow(st, "ROM " + rom + " is missing", "Copy " + rom + ".zip (still zipped, name unchanged) to " +
-                        (pm == null ? "tables/pinmame/roms" : new File(pm, "roms").getAbsolutePath()), BAD);
+                        (pm == null ? "the ROMs folder" : new File(pm, "ROMs").getAbsolutePath()), BAD);
             }
         }
         st.addView(divider(this));

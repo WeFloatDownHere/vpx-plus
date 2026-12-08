@@ -47,6 +47,10 @@ public final class Engine {
         jni.VPinballInit(new VPinballEventCallback() {
             public void onEvent(final int event, final String json) { handle(event, json); }
         });
+        try {
+            org.vpinball.app.jni.VPlusJNI.Install();
+            org.vpinball.app.jni.VPlusJNI.SetControllerLayout(Vpx.prefs(app).getBoolean("padTriggerFlippers", false), false);
+        } catch (Throwable t) { Log.w(TAG, "vplus hooks", t); }
     }
 
     /** Keeps SDL pointed at a live activity (the engine needs one to show dialogs and query the display). */
@@ -147,7 +151,7 @@ public final class Engine {
     /** Before a table starts: point PinMAME at the library's pinmame folder as a fallback. */
     static void prepareTable(Context c, Vpx.Table t) {
         File pm = Vpx.activePinmame(c);
-        if (pm != null) jni.VPinballSaveValueString("Plugin.PinMAME", "PinMAMEPath", pm.getAbsolutePath());
+        if (pm != null) jni.VPinballSaveValueString("Plugin.PinMAME", "PinMAMEPath", pm.getAbsolutePath() + "/");
     }
 
     public static void play(String path) { jni.VPinballPlay(path); }

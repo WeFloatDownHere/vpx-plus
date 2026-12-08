@@ -132,6 +132,48 @@ public final class Catalog {
         return b.toByteArray();
     }
 
+    // ================================================================== preview pictures for the library
+    /**
+     * A picture of the table from the catalogue (a playfield shot when there is one, else the backglass), for tables
+     * that have no image of their own. Call off the main thread; cached on disk.
+     */
+    public static Bitmap previewFor(Context c, String name, String manufacturer, int year, int targetW) {
+        try {
+            if (!dbFile(c).isFile() && !Vpx.prefs(c).getBoolean("catalogAuto", true)) return null;
+            List<Game> all = load(c, false);
+            String n = norm(name);
+            Game best = null;
+            for (Game g : all) {
+                if (!norm(g.name).equals(n)) continue;
+                if (best == null) best = g;
+                boolean sameMaker = manufacturer != null && manufacturer.length() > 0 && g.manufacturer.equalsIgnoreCase(manufacturer);
+                boolean sameYear = year > 0 && g.year == year;
+                if (sameMaker && sameYear) { best = g; break; }
+                if (sameMaker || sameYear) best = g;
+            }
+            if (best == null) return null;
+            String url = null;
+            JSONArray tf = best.json.optJSONArray("tableFiles");
+            if (tf != null) for (int i = 0; i < tf.length() && url == null; i++) {
+                JSONObject f = tf.optJSONObject(i);
+                if (f != null && "VPX".equalsIgnoreCase(f.optString("tableFormat")) && f.optString("imgUrl", "").length() > 0) url = f.optString("imgUrl");
+            }
+            if (url == null) url = best.img;
+            if (url == null || url.length() == 0) return null;
+            File cache = new File(c.getCacheDir(), "vps_" + Integer.toHexString(url.hashCode()));
+            byte[] data = cache.isFile() ? readAll(new java.io.FileInputStream(cache)) : fetch(url);
+            if (!cache.isFile()) { FileOutputStream o = new FileOutputStream(cache); o.write(data); o.close(); }
+            BitmapFactory.Options op = new BitmapFactory.Options();
+            op.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, op);
+            op.inSampleSize = Meta.sample(op.outWidth, targetW);
+            op.inJustDecodeBounds = false;
+            return BitmapFactory.decodeByteArray(data, 0, data.length, op);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     // ================================================================== list
     public static View build(final Activity a) {
         final LinearLayout col = new LinearLayout(a);
@@ -293,8 +335,7 @@ public final class Catalog {
         section(a, col, "Video", o.optJSONArray("tutorialFiles"), false);
         String ipdb = o.optString("ipdbUrl", "");
         if (ipdb.length() > 0) col.addView(link(a, "About the real machine (IPDB)", ipdb), fullWidth(a, 12));
-        sv.addView(col);
-        dialog(a).setView(sv).setNegativeButton("Close", null).show();
+        Ui.popup(a, null, null, col, "Close", null);
     }
 
     static void section(Activity a, LinearLayout col, String title, JSONArray files, boolean vpxOnly) {

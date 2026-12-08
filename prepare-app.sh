@@ -8,6 +8,8 @@ find $SRC -name '*.kt' -delete
 rm -rf $SRC/ui $SRC/util $SRC/di
 cp -r plus/app/src/main/java/. $APP/src/main/java/
 cp plus/app/src/main/AndroidManifest.xml $APP/src/main/AndroidManifest.xml
+# VPX Plus icon and launcher artwork (replace the official ones)
+cp -r plus/app/src/main/res/. $APP/src/main/res/
 # the official flavour manifests add the old launcher activity: replace with empty ones
 for f in mobile quest; do
   if [ -f $APP/src/$f/AndroidManifest.xml ]; then

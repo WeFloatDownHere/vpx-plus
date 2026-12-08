@@ -9,7 +9,6 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -273,16 +272,14 @@ public final class Settings {
 
         if ("bool".equals(it.type)) {
             final boolean on = vals.get(it) != 0;
-            final Switch sw = new Switch(a);
-            sw.setChecked(on);
-            sw.setThumbTintList(ColorStateList.valueOf(on ? ACCENT : 0xFFCFC4B8));
-            sw.setTrackTintList(ColorStateList.valueOf(on ? 0x88FF7A3D : 0x55FFFFFF));
-            sw.setContentDescription(it.label);
-            sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-                public void onCheckedChanged(android.widget.CompoundButton b, boolean v) { vals.set(it, v ? 1 : 0); rebuild.run(); }
-            });
-            top.addView(sw);
-            row.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { sw.toggle(); } });
+            final Ui.ToggleView tv = new Ui.ToggleView(a, on);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.leftMargin = px(a, 12);
+            top.addView(tv, tlp);
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setContentDescription(it.label);
+            row.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { vals.set(it, on ? 0 : 1); rebuild.run(); } });
             row.addView(top);
             return row;
         }

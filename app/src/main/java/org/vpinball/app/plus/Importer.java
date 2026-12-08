@@ -28,12 +28,19 @@ public final class Importer {
         public final File tables, roms, altcolor, altsound, nvram, music;
         public Dest(File tables, File pinmame, File music) {
             this.tables = tables;
-            roms = new File(pinmame, "roms");
+            roms = ci(pinmame, "roms", "ROMs");
             altcolor = new File(pinmame, "altcolor");
             altsound = new File(pinmame, "altsound");
             nvram = new File(pinmame, "nvram");
             this.music = music;
         }
+    }
+
+    /** Existing child whatever its letter case, else a new one named nice. */
+    static File ci(File dir, String name, String nice) {
+        String[] l = dir.list();
+        if (l != null) for (String n : l) if (n.equalsIgnoreCase(name)) return new File(dir, n);
+        return new File(dir, nice);
     }
 
     public static final class Result {

@@ -1,0 +1,155 @@
+diff --git a/src/core/player.cpp b/src/core/player.cpp
+index 964162a..540995d 100644
+--- a/src/core/player.cpp
++++ b/src/core/player.cpp
+@@ -486,8 +486,16 @@ Player::Player(PinTable *const table, const PlayMode playMode, LoadProgress &loa
+ }
+ 
+ // First launches: present the touch controls by briefly showing their overlay (unless always shown)
++// VPX Plus: when set, the app explains the touch controls in its own way
++void (*g_vplusTouchHintHook)() = nullptr;
++
+ void Player::ShowTouchControlsHint()
+ {
++   if (g_vplusTouchHintHook)
++   {
++      g_vplusTouchHintHook();
++      return;
++   }
+    const int numberOfTimesToShowTouchMessage = g_settingsService.GetAppSettings().GetPlayer_NumberOfTimesToShowTouchMessage();
+    if (m_liveUI == nullptr || m_vrDevice || numberOfTimesToShowTouchMessage == 0 || g_settingsService.GetAppSettings().GetPlayer_TouchOverlay())
+       return;
+diff --git a/src/input/SDLInputHandler.h b/src/input/SDLInputHandler.h
+index b36907c..3f77f02 100644
+--- a/src/input/SDLInputHandler.h
++++ b/src/input/SDLInputHandler.h
+@@ -1,6 +1,7 @@
+ // license:GPLv3+
+ 
+ #pragma once
++extern bool g_vplusTriggerFlippers; // VPX Plus: false = flippers on the shoulder buttons
+ 
+ #include <filesystem>
+ 
+@@ -555,17 +556,30 @@ private:
+                   auto defaultMapping = [this, deviceId, leftTrigger, rightTrigger, leftShoulder, rightShoulder, leftStickX, leftStickY, rightStickY, southButton, northButton, eastButton,
+                                            backButton, startButton, dpadLeftButton, dpadRightButton, dpadUpButton, dpadDownButton](InputManager::MappingSetupHandler& map)
+                   {
+-                     map.MapAction(ButtonMapping::Create(deviceId, leftTrigger, -0.3f), m_pininput.GetLeftFlipperActionId());
+-                     map.MapAction(ButtonMapping::Create(deviceId, rightTrigger, -0.3f), m_pininput.GetRightFlipperActionId());
+-                     map.MapAction(ButtonMapping::Create(deviceId, leftTrigger, 0.3f), m_pininput.GetStagedLeftFlipperActionId());
+-                     map.MapAction(ButtonMapping::Create(deviceId, rightTrigger, 0.3f), m_pininput.GetStagedRightFlipperActionId());
+-                     map.MapAction(ButtonMapping::Create(deviceId, leftShoulder), m_pininput.GetLeftMagnaActionId());
+-                     map.MapAction(ButtonMapping::Create(deviceId, rightShoulder), m_pininput.GetRightMagnaActionId());
++                     if (g_vplusTriggerFlippers)
++                     {
++                        map.MapAction(ButtonMapping::Create(deviceId, leftTrigger, -0.3f), m_pininput.GetLeftFlipperActionId());
++                        map.MapAction(ButtonMapping::Create(deviceId, rightTrigger, -0.3f), m_pininput.GetRightFlipperActionId());
++                        map.MapAction(ButtonMapping::Create(deviceId, leftTrigger, 0.3f), m_pininput.GetStagedLeftFlipperActionId());
++                        map.MapAction(ButtonMapping::Create(deviceId, rightTrigger, 0.3f), m_pininput.GetStagedRightFlipperActionId());
++                        map.MapAction(ButtonMapping::Create(deviceId, leftShoulder), m_pininput.GetLeftMagnaActionId());
++                        map.MapAction(ButtonMapping::Create(deviceId, rightShoulder), m_pininput.GetRightMagnaActionId());
++                     }
++                     else
++                     {
++                        // VPX Plus: digital shoulder buttons flip instantly like real flipper buttons; triggers are magna-save
++                        map.MapAction(ButtonMapping::Create(deviceId, leftShoulder), m_pininput.GetLeftFlipperActionId());
++                        map.MapAction(ButtonMapping::Create(deviceId, rightShoulder), m_pininput.GetRightFlipperActionId());
++                        map.MapAction(ButtonMapping::Create(deviceId, leftShoulder), m_pininput.GetStagedLeftFlipperActionId());
++                        map.MapAction(ButtonMapping::Create(deviceId, rightShoulder), m_pininput.GetStagedRightFlipperActionId());
++                        map.MapAction(ButtonMapping::Create(deviceId, leftTrigger, 0.3f), m_pininput.GetLeftMagnaActionId());
++                        map.MapAction(ButtonMapping::Create(deviceId, rightTrigger, 0.3f), m_pininput.GetRightMagnaActionId());
++                     }
+                      map.MapAction(ButtonMapping::Create(deviceId, northButton), m_pininput.GetAddCreditActionId(0));
+                      map.MapAction(ButtonMapping::Create(deviceId, eastButton), m_pininput.GetStartActionId());
+                      map.MapAction(ButtonMapping::Create(deviceId, southButton), m_pininput.GetLaunchBallActionId());
+                      map.MapAction(ButtonMapping::Create(deviceId, backButton), m_pininput.GetOpenInGameUIActionId());
+-                     // map.MapAction(ButtonMapping::Create(deviceId, startButton), m_pininput.()); // In Game UI
++                     map.MapAction(ButtonMapping::Create(deviceId, startButton), m_pininput.GetOpenInGameUIActionId()); // VPX Plus: Options/Menu opens the menu
+                      if (dpadLeftButton != 0xFFFF && dpadRightButton != 0xFFFF && dpadUpButton != 0xFFFF && dpadDownButton != 0xFFFF)
+                      {
+                         map.MapAction(ButtonMapping::Create(deviceId, dpadLeftButton), m_pininput.GetServiceActionId(0));
+diff --git a/src/parts/flasher.cpp b/src/parts/flasher.cpp
+index c4e6ed2..e48e6a4 100644
+--- a/src/parts/flasher.cpp
++++ b/src/parts/flasher.cpp
+@@ -1,6 +1,7 @@
+ // license:GPLv3+
+ 
+ #include "core/stdafx.h"
++extern bool g_vplusHideTableDMD;
+ #include "flasher.h"
+ 
+ #include "core/VPApp.h"
+@@ -1006,6 +1007,10 @@ void Flasher::Render(const unsigned int renderMask)
+    if (isStaticOnly)
+       return;
+ 
++   // VPX Plus: the app shows the DMD itself (movable), so the table's own copy is hidden
++   if (g_vplusHideTableDMD && m_d.m_renderMode == FlasherData::DMD)
++      return;
++
+    // Don't render if invisible, degenerated or in reflection pass
+    // TODO shouldn't we handle flashers like lights and therefore process them according to disable lightmap flag ?
+    if (!m_d.m_isVisible || m_meshBuffer == nullptr || isReflectionPass)
+diff --git a/src/parts/textbox.cpp b/src/parts/textbox.cpp
+index eea4bb3..ab36820 100644
+--- a/src/parts/textbox.cpp
++++ b/src/parts/textbox.cpp
+@@ -1,6 +1,7 @@
+ // license:GPLv3+
+ 
+ #include "core/stdafx.h"
++extern bool g_vplusHideTableDMD;
+ #include "textbox.h"
+ 
+ #include "core/VPApp.h"
+@@ -243,6 +244,8 @@ void Textbox::Render(const unsigned int renderMask)
+    TRACE_FUNCTION();
+ 
+    const bool is_dmd = m_d.m_isDMD || StrFindNoCase(m_d.m_text, "DMD"s) != string::npos; //!! second part is VP10.0 legacy
++   if (is_dmd && g_vplusHideTableDMD)
++      return;
+    if (isStaticOnly
+       || !m_d.m_visible
+       || (!is_dmd && m_texture == nullptr))
+diff --git a/src/ui/live/LiveUI.cpp b/src/ui/live/LiveUI.cpp
+index 422ca97..51a9136 100644
+--- a/src/ui/live/LiveUI.cpp
++++ b/src/ui/live/LiveUI.cpp
+@@ -1392,8 +1392,13 @@ void LiveUI::UpdateTouchUI()
+    }
+ }
+ 
++// VPX Plus: when set, menu requests go to the app's own menu instead of the engine's
++bool (*g_vplusOpenMenuHook)(const string& page) = nullptr;
++
+ void LiveUI::OpenInGameUI(const string& page)
+ {
++   if (g_vplusOpenMenuHook && g_vplusOpenMenuHook(page))
++      return;
+    HideUI();
+    const bool frontendHome = page.empty() && m_player->m_playMode == Player::PlayMode::Frontend;
+    m_inGameUI.Open(page.empty() ? (frontendHome ? "frontend/home"s : "homepage"s) : page);
+diff --git a/src/ui/live/ingameui/InGameUI.cpp b/src/ui/live/ingameui/InGameUI.cpp
+index e7577e5..59129b0 100644
+--- a/src/ui/live/ingameui/InGameUI.cpp
++++ b/src/ui/live/ingameui/InGameUI.cpp
+@@ -407,8 +407,17 @@ void InGameUI::HandlePageInput()
+    m_itemAdjustWasPressed = leftPressed || rightPressed;
+ }
+ 
++// VPX Plus: when set, a newly detected controller gets the default layout and the app shows its own screen
++void (*g_vplusControllerHook)(const string& deviceName) = nullptr;
++
+ bool InGameUI::ProposeInputLayout(const string& deviceName, const std::function<void(bool, bool)>& handler)
+ {
++   if (g_vplusControllerHook)
++   {
++      handler(true, true);
++      g_vplusControllerHook(deviceName);
++      return true;
++   }
+    if (IsOpened())
+       return false;
+    m_pages["popup/new_input_profile"s] = [deviceName, handler]() { return std::make_unique<InputProfilePage>(deviceName, handler); };

@@ -227,7 +227,10 @@ public final class Meta {
             File img = findImage(c, base);
             if (img != null) return decodeFile(img, targetW);
             File b2s = findB2s(c, base);
-            if (b2s == null) return null;
+            if (b2s == null) {
+                Info in = info(c, base);
+                return Catalog.previewFor(c, in.name, in.manufacturer, in.year, targetW);
+            }
             File cacheDir = new File(c.getCacheDir(), "art");
             cacheDir.mkdirs();
             File cached = new File(cacheDir, Integer.toHexString((b2s.getName() + b2s.length() + b2s.lastModified()).hashCode()) + ".jpg");

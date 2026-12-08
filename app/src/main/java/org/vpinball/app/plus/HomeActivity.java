@@ -54,6 +54,7 @@ public final class HomeActivity extends Activity {
     private TransferPanel transfer;
 
     @Override protected void onCreate(Bundle b) {
+        Ui.applyTheme(this);
         super.onCreate(b);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(SURFACE);
@@ -74,6 +75,21 @@ public final class HomeActivity extends Activity {
     }
 
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putInt("tab", tab); }
+
+    /** Coming back from a table: show the table list. */
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        if (i.hasExtra("tab")) tab = i.getIntExtra("tab", 0);
+    }
+
+    /** Controller: D-pad moves between items, A opens, B goes back, L1 / R1 switch tabs. */
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        if (ready() && Pad.screenKey(this, e,
+                new Runnable() { public void run() { show((tab + 4) % 5); } },
+                new Runnable() { public void run() { show((tab + 1) % 5); } })) return true;
+        return super.dispatchKeyEvent(e);
+    }
 
     @Override protected void onResume() {
         super.onResume();
@@ -121,6 +137,8 @@ public final class HomeActivity extends Activity {
             case 3: transfer = new TransferPanel(this); content.addView(scroll(transfer.build())); break;
             default: content.addView(scroll(SettingsPanel.build(this))); break;
         }
+        Pad.prepare(nav);
+        Pad.prepare(content);
     }
 
     void buildNav() {
@@ -169,9 +187,9 @@ public final class HomeActivity extends Activity {
         LinearLayout c2 = card(this);
         c2.setPadding(px(this, 16), px(this, 14), px(this, 16), px(this, 16));
         c2.addView(text(this, "Step 2: choose where your tables live", 18, access ? INK : FAINT, true));
-        c2.addView(text(this, "Downloads are sorted into it for you. The usual place is Internal storage/vpx.", 14, MUTE, false));
+        c2.addView(text(this, "A folder called VPX Plus, with Tables and ROMs inside. Drop downloads into it and the app sorts them for you.", 14, MUTE, false));
         if (access) {
-            c2.addView(button(this, "Use Internal storage/vpx", true, new Runnable() { public void run() { chooseRoot(Vpx.defaultRoot()); } }), fullWidth(this, 12));
+            c2.addView(button(this, "Use Internal storage/VPX Plus", true, new Runnable() { public void run() { chooseRoot(Vpx.defaultRoot()); } }), fullWidth(this, 12));
             c2.addView(button(this, "Pick another folder", false, new Runnable() { public void run() { pickFolder(); } }), fullWidth(this, 8));
         }
         col.addView(c2, fullWidth(this, 12));
@@ -203,7 +221,7 @@ public final class HomeActivity extends Activity {
         tables = null; tablesView = null;
         if (!dir.isDirectory() && !dir.mkdirs()) { toast(this, "Couldn't create " + dir); return; }
         Vpx.setRoot(this, dir);
-        new File(dir, "tables/pinmame/roms").mkdirs();
+        Vpx.createLayout(dir);
         tab = 0;
         render();
     }
@@ -305,6 +323,9 @@ public final class HomeActivity extends Activity {
 
         void load() {
             io.execute(new Runnable() { public void run() {
+                // files dropped loose into the VPX Plus folder are put in place first
+                final String sorted = Inbox.sortLibraryFolder(HomeActivity.this);
+                if (sorted != null) ui.post(new Runnable() { public void run() { toast(HomeActivity.this, sorted); } });
                 final List<Vpx.Table> list = Vpx.listTables(HomeActivity.this);
                 Set<String> rs = new HashSet<String>();
                 for (String r : DmdColors.installedRoms(HomeActivity.this)) rs.add(r.toLowerCase(Locale.US));

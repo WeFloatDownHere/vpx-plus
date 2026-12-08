@@ -206,7 +206,7 @@ public final class DmdPanel {
     static void fillRoms(Activity a, LinearLayout card, List<String> list) {
         card.removeAllViews();
         if (list.isEmpty()) {
-            card.addView(text(a, "No ROMs yet. They go in tables/pinmame/roms, or the app puts them there when you add a table.", 14, MUTE, false));
+            card.addView(text(a, "No ROMs yet. Drop ROM .zip files into the VPX Plus folder (or its ROMs folder) and the app puts them in place.", 14, MUTE, false));
             return;
         }
         for (int i = 0; i < list.size(); i++) {
@@ -418,29 +418,7 @@ public final class DmdPanel {
     }
 
     static View switchRow(Activity a, String title, String note, boolean on, final Toggle t) {
-        LinearLayout row = new LinearLayout(a);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, px(a, 10), 0, px(a, 10));
-        LinearLayout tx = new LinearLayout(a);
-        tx.setOrientation(LinearLayout.VERTICAL);
-        tx.addView(text(a, title, 16, INK, false));
-        if (note != null) tx.addView(text(a, note, 13, MUTE, false));
-        row.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        final android.widget.Switch sw = new android.widget.Switch(a);
-        sw.setChecked(on);
-        sw.setThumbTintList(ColorStateList.valueOf(on ? ACCENT : 0xFFCFC4B8));
-        sw.setTrackTintList(ColorStateList.valueOf(on ? 0x88FF7A3D : 0x55FFFFFF));
-        sw.setContentDescription(title);
-        sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            public void onCheckedChanged(android.widget.CompoundButton b, boolean v) {
-                sw.setThumbTintList(ColorStateList.valueOf(v ? ACCENT : 0xFFCFC4B8));
-                sw.setTrackTintList(ColorStateList.valueOf(v ? 0x88FF7A3D : 0x55FFFFFF));
-                t.set(v);
-            }
-        });
-        row.addView(sw);
-        row.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { sw.toggle(); } });
-        return row;
+        return Ui.toggleRow(a, title, note, on, new Ui.ToggleListener() { public void set(boolean v) { t.set(v); } });
     }
 
     static View sliderRow(Activity a, String title, String note, int value, int min, int max, final IntPick pick) {

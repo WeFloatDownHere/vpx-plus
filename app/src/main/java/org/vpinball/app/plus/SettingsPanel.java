@@ -33,6 +33,16 @@ public final class SettingsPanel {
         } }), fullWidth(a, 12));
         col.addView(lib);
 
+        col.addView(header(a, "Look"));
+        LinearLayout lk = card(a);
+        lk.setPadding(px(a, 14), px(a, 12), px(a, 14), px(a, 12));
+        lk.addView(text(a, "Colour scheme (whole app and the game menu)", 15, INK, false));
+        lk.addView(GameOverlay.themePicker(a, new Runnable() { public void run() { Ui.applyTheme(a); a.recreate(); } }), fullWidth(a, 8));
+        lk.addView(DmdPanel.sliderRow(a, "Game menu opacity", "Lower lets you see the table through the menu", Ui.menuOpacity(a), 40, 100, new DmdPanel.IntPick() {
+            public void pick(int v) { Vpx.prefs(a).edit().putInt("menuOpacity", v).apply(); }
+        }));
+        col.addView(lk);
+
         // quality + orientation
         col.addView(header(a, "Quick setup"));
         LinearLayout q = card(a);
@@ -73,16 +83,13 @@ public final class SettingsPanel {
         t.setTypeface(android.graphics.Typeface.MONOSPACE);
         t.setTextIsSelectable(true);
         t.setPadding(px(a, 16), px(a, 8), px(a, 16), px(a, 8));
-        final android.widget.ScrollView sv = new android.widget.ScrollView(a);
-        sv.addView(t);
         final String copy = log == null ? "" : log;
-        sv.post(new Runnable() { public void run() { sv.fullScroll(View.FOCUS_DOWN); } });
-        dialog(a).setTitle("Engine log (latest)").setView(sv).setNegativeButton("Close", null)
-            .setPositiveButton("Copy", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int w) {
-                android.content.ClipboardManager cm = (android.content.ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("vpinball.log", copy));
-                toast(a, "Log copied");
-            } }).show();
+        Ui.popup(a, "Engine log (latest)", null, t, "Copy", new Runnable() { public void run() {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("vpinball.log", copy));
+            toast(a, "Log copied");
+        } }, "Close", null);
+        t.post(new Runnable() { public void run() { if (t.getParent() instanceof android.widget.ScrollView) ((android.widget.ScrollView) t.getParent()).fullScroll(View.FOCUS_DOWN); } });
     }
 
     static View rotation(final Activity a) {

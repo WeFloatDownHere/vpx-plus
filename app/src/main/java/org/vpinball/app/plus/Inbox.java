@@ -46,6 +46,27 @@ public final class Inbox {
         Vpx.prefs(c).edit().putStringSet("inboxDone", done).apply();
     }
 
+    /**
+     * Sorts anything dropped loose into the library folder itself (tables, ROMs, packs, colour files) into place,
+     * moving the files. Returns a short summary, or null when there was nothing to do. Runs off the main thread.
+     */
+    public static String sortLibraryFolder(Context c) {
+        File root = Vpx.root(c);
+        if (root == null) return null;
+        List<File> dirs = new ArrayList<File>();
+        dirs.add(root);
+        List<File> loose = Importer.scan(dirs);
+        if (loose.isEmpty()) return null;
+        Importer.Dest d = dest(c);
+        Importer.Result sum = new Importer.Result();
+        for (File f : loose) {
+            Importer.Result r = Importer.importFile(f, d, true);
+            sum.tables += r.tables; sum.roms += r.roms; sum.extras += r.extras;
+            sum.skipped.addAll(r.skipped);
+        }
+        return sum.tables + sum.roms + sum.extras == 0 ? null : sum.summary() + " from the VPX Plus folder";
+    }
+
     /** Adds the files. Files in the import folder are moved; files in Download are left where they are. */
     public static String run(Context c, List<File> files) {
         Importer.Dest d = dest(c);

@@ -34,7 +34,27 @@ public final class Vpx {
         try { return Environment.isExternalStorageManager(); } catch (Throwable t) { return false; }
     }
 
-    public static File defaultRoot() { return new File(Environment.getExternalStorageDirectory(), "vpx"); }
+    /** Suggested library folder: Internal storage/VPX Plus (Tables and ROMs inside it). */
+    public static File defaultRoot() { return new File(Environment.getExternalStorageDirectory(), "VPX Plus"); }
+
+    /** Creates the simple layout: Tables and ROMs folders, plus a note on where things go. */
+    public static void createLayout(File dir) {
+        if (childCI(dir, "tables") == null) new File(dir, "Tables").mkdirs();
+        boolean legacy = childCI(childCI(dir, "tables"), "pinmame") != null || childCI(dir, "pinmame") != null;
+        if (!legacy && childCI(dir, "roms") == null) new File(dir, "ROMs").mkdirs();
+        File note = new File(dir, "Put files here.txt");
+        if (!note.exists()) {
+            try {
+                java.io.FileWriter w = new java.io.FileWriter(note);
+                w.write("VPX Plus library\n\nDrop downloaded tables, ROMs, backglasses and colour files straight into this folder\n"
+                        + "(zipped or not). VPX Plus sorts them into the right place the next time you open it:\n\n"
+                        + "  Tables  - .vpx tables, .directb2s backglasses, table images and settings\n"
+                        + "  ROMs    - ROM .zip files (keep them zipped, e.g. afm_113b.zip)\n"
+                        + "  altcolor, altsound - colour DMD and sound packs (one folder per ROM)\n");
+                w.close();
+            } catch (Exception ignored) {}
+        }
+    }
 
     /** The VPX folder, or null if not chosen yet. Migrates the original app's saved folder. */
     public static File root(Context c) {
@@ -89,7 +109,7 @@ public final class Vpx {
         File r = root(c);
         if (r == null) return null;
         File t = childCI(r, "tables");
-        return t != null ? t : new File(r, "tables");
+        return t != null ? t : new File(r, "Tables");
     }
 
     /** Case-insensitive child lookup (VPX itself matches folder names case-insensitively). */
@@ -103,22 +123,45 @@ public final class Vpx {
         return null;
     }
 
-    /** PinMAME folders in the order VPX searches them: tables/pinmame, then <root>/pinmame. */
+    /**
+     * PinMAME folders in the order the engine uses them: Tables/pinmame (older layout), <root>/pinmame (older layout),
+     * then the library folder itself (simple layout: ROMs, altcolor, nvram... directly inside it).
+     */
     public static List<File> pinmameDirs(Context c) {
         List<File> out = new ArrayList<File>();
         File a = childCI(tablesDir(c), "pinmame");
         File b = childCI(root(c), "pinmame");
-        if (a != null && a.isDirectory()) out.add(a);
+        if (a != null && a.isDirectory() && childCI(a, "roms") != null) out.add(a);
         if (b != null && b.isDirectory()) out.add(b);
+        File r = root(c);
+        if (r != null && childCI(r, "roms") != null) out.add(r);
         return out;
     }
 
-    /** Folder VPX will actually use (first one that exists), creating tables/pinmame if none. */
+    /** Folder the engine will use for ROMs and machine data (the library folder itself for new libraries). */
     public static File activePinmame(Context c) {
         List<File> d = pinmameDirs(c);
         if (!d.isEmpty()) return d.get(0);
-        File t = tablesDir(c);
-        return t == null ? null : new File(t, "pinmame");
+        return root(c);
+    }
+
+    /** Path of f inside the library folder, for showing to people ("" for the library itself, else "Tables" etc.). */
+    public static String relative(Context c, File f) {
+        File r = root(c);
+        if (f == null || r == null) return "";
+        String rp = r.getAbsolutePath(), fp = f.getAbsolutePath();
+        if (fp.equals(rp)) return "";
+        if (fp.startsWith(rp + "/")) return fp.substring(rp.length() + 1) + (fp.endsWith("/") ? "" : "");
+        return fp;
+    }
+
+    /** True when the machine for this ROM has run here before (its memory was saved). */
+    public static boolean hasNvram(Context c, String rom) {
+        for (File pm : pinmameDirs(c)) {
+            File nv = childCI(childCI(pm, "nvram"), rom + ".nv");
+            if (nv != null && nv.isFile()) return true;
+        }
+        return false;
     }
 
     public static File romZip(Context c, String rom) {
