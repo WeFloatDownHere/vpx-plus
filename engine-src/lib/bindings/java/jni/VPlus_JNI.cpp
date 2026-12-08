@@ -240,10 +240,9 @@ JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_AssignCapture(JNIEnv*,
       const auto& actions = im.GetInputActions();
       if (index >= 0 && (size_t)index < actions.size() && im.IsButtonCaptureDone())
       {
-         const vector<ButtonMapping> capture = im.GetButtonCapture();
          if (!add)
             actions[index]->ClearMapping();
-         actions[index]->AddMapping(capture);
+         actions[index]->AddMapping(im.GetButtonCapture()); // ButtonMapping can't be copied: pass the capture as is
          Settings& settings = g_settingsService.GetAppSettings();
          actions[index]->SaveMapping(settings);
          settings.Save();
