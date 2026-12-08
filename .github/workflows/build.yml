@@ -26,7 +26,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y bison libx11-dev libgl1-mesa-dev libglu1-mesa-dev
+          sudo apt-get install -y bison libx11-dev libgl1-mesa-dev libglu1-mesa-dev ccache
 
       - uses: actions/setup-java@v5
         with:
@@ -90,12 +90,24 @@ jobs:
           path: engine/external
           key: android-arm64-v8a-Release-external-${{ env.EXT_HASH }}
 
+      - name: Restore compiler cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ccache
+          key: ccache-${{ env.ENGINE_SHA }}-${{ github.run_number }}
+          restore-keys: |
+            ccache-${{ env.ENGINE_SHA }}-
+            ccache-
+
       - name: Build the engine
         run: |
           cd engine
           perl -i -pe"s/9999/${{ github.run_number }}/g" src/core/git_version.h
           perl -i -pe"s/unknown/${ENGINE_SHA:0:7}/g" src/core/git_version.h
-          cmake -DPLATFORM=android -DARCH=arm64-v8a -DCMAKE_BUILD_TYPE=Release -B build/android-arm64-v8a
+          # keep the version header stable so the compiler cache stays valid between builds
+          perl -i -pe"s/${{ github.run_number }}/9999/g" src/core/git_version.h
+          export CCACHE_DIR=~/.cache/ccache CCACHE_MAXSIZE=2G
+          cmake -DPLATFORM=android -DARCH=arm64-v8a -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -B build/android-arm64-v8a
           cmake --build build/android-arm64-v8a -- -j$(nproc)
 
       - name: Put the VPX Plus app in place
