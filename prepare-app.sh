@@ -8,6 +8,12 @@ find $SRC -name '*.kt' -delete
 rm -rf $SRC/ui $SRC/util $SRC/di
 cp -r plus/app/src/main/java/. $APP/src/main/java/
 cp plus/app/src/main/AndroidManifest.xml $APP/src/main/AndroidManifest.xml
+# the official flavour manifests add the old launcher activity: replace with empty ones
+for f in mobile quest; do
+  if [ -f $APP/src/$f/AndroidManifest.xml ]; then
+    printf '<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://schemas.android.com/apk/res/android" />\n' > $APP/src/$f/AndroidManifest.xml
+  fi
+done
 mkdir -p $APP/src/plus
 cp -r plus/app/src/plus/. $APP/src/plus/
 # our own assets live beside the engine's (the engine's asset folder is wiped and refilled on every build)
