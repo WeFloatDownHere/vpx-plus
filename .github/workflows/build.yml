@@ -1,0 +1,134 @@
+name: Build VPX Plus
+
+# Builds the newest Visual Pinball engine (pinned in engine.lock) and the VPX Plus app,
+# then publishes the APK as a GitHub Release you can install from your phone.
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 300
+    env:
+      ANDROID_NDK: /usr/local/lib/android/sdk/ndk/29.0.14206865
+      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/29.0.14206865
+      ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/29.0.14206865
+    steps:
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bison libx11-dev libgl1-mesa-dev libglu1-mesa-dev
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Check out VPX Plus
+        uses: actions/checkout@v6
+        with:
+          path: plus
+
+      - name: Read engine version
+        run: echo "ENGINE_SHA=$(tr -d ' \n\r' < plus/engine.lock)" >> $GITHUB_ENV
+
+      - name: Check out the Visual Pinball engine
+        uses: actions/checkout@v6
+        with:
+          repository: vpinball/vpinball
+          ref: ${{ env.ENGINE_SHA }}
+          path: engine
+
+      - name: Apply VPX Plus engine changes
+        run: |
+          cd engine
+          shopt -s nullglob
+          for p in ../plus/engine-patches/*.patch; do
+            echo "Applying $p"
+            git apply --whitespace=nowarn "$p"
+          done
+          if [ -d ../plus/engine-src ]; then cp -r ../plus/engine-src/. . ; fi
+
+      - name: External libraries cache key
+        run: echo "EXT_HASH=$(cat engine/platforms/config.sh engine/platforms/android-arm64-v8a/external.sh | sha256sum | cut -c1-12)" >> $GITHUB_ENV
+
+      - name: Restore external libraries
+        id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: engine/external
+          key: android-arm64-v8a-Release-external-${{ env.EXT_HASH }}
+          restore-keys: |
+            android-arm64-v8a-Release-external-
+
+      - name: Build external libraries (slow the first time)
+        run: |
+          cd engine
+          BUILD_TYPE=Release ./platforms/android-arm64-v8a/external.sh
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: Trim external libraries
+        run: |
+          cd engine
+          find external -type d -name ".git" -exec rm -rf {} + 2>/dev/null || true
+          find external -name "*.tar.gz" -delete 2>/dev/null || true
+          find external \( -name "*.o" -o -name "*.obj" \) -delete 2>/dev/null || true
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: Save external libraries
+        uses: actions/cache/save@v5
+        with:
+          path: engine/external
+          key: android-arm64-v8a-Release-external-${{ env.EXT_HASH }}
+
+      - name: Build the engine
+        run: |
+          cd engine
+          perl -i -pe"s/9999/${{ github.run_number }}/g" src/core/git_version.h
+          perl -i -pe"s/unknown/${ENGINE_SHA:0:7}/g" src/core/git_version.h
+          cmake -DPLATFORM=android -DARCH=arm64-v8a -DCMAKE_BUILD_TYPE=Release -B build/android-arm64-v8a
+          cmake --build build/android-arm64-v8a -- -j$(nproc)
+
+      - name: Put the VPX Plus app in place
+        run: |
+          APP=engine/apps/android/app
+          if [ -d plus/app ]; then cp -r plus/app/. $APP/ ; fi
+          # own identity, so it installs next to anything else
+          sed -i 's/applicationId = "org.vpinball.vpinball_bgfx"/applicationId = "org.vpinball.plus"/' $APP/build.gradle.kts
+          sed -i 's#<string name="app_name">Visual Pinball</string>#<string name="app_name">VPX Plus</string>#' $APP/src/main/res/values/strings.xml
+          base64 --decode plus/signing/vpxplus.jks.b64 > $APP/vpinball.jks
+
+      - name: Build the app
+        env:
+          ANDROID_KEYSTORE_PASSWORD: vpxplus
+          ANDROID_KEY_ALIAS: vpxplus
+          ANDROID_KEY_PASSWORD: vpxplus
+        run: |
+          cd engine/apps/android
+          ./gradlew assembleMobileRelease -PversionName="10.9.0.${{ github.run_number }}" -Psha_short="${ENGINE_SHA:0:7}"
+          mkdir -p ../../../out
+          cp app/build/outputs/apk/mobile/release/*.apk ../../../out/VPX-Plus-${{ github.run_number }}.apk
+
+      - name: Keep the APK with this run
+        uses: actions/upload-artifact@v7
+        with:
+          name: VPX-Plus-${{ github.run_number }}
+          path: out/*.apk
+
+      - name: Publish as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd plus
+          gh release create "build-${{ github.run_number }}" ../out/*.apk \
+            --title "VPX Plus build ${{ github.run_number }}" \
+            --notes "Engine ${ENGINE_SHA:0:7}. Install the APK on your phone. It updates the previous build in place."
