@@ -102,22 +102,13 @@ jobs:
       - name: Build the engine
         run: |
           cd engine
-          perl -i -pe"s/9999/${{ github.run_number }}/g" src/core/git_version.h
           perl -i -pe"s/unknown/${ENGINE_SHA:0:7}/g" src/core/git_version.h
-          # keep the version header stable so the compiler cache stays valid between builds
-          perl -i -pe"s/${{ github.run_number }}/9999/g" src/core/git_version.h
           export CCACHE_DIR=~/.cache/ccache CCACHE_MAXSIZE=2G
           cmake -DPLATFORM=android -DARCH=arm64-v8a -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -B build/android-arm64-v8a
           cmake --build build/android-arm64-v8a -- -j$(nproc)
 
       - name: Put the VPX Plus app in place
-        run: |
-          APP=engine/apps/android/app
-          if [ -d plus/app ]; then cp -r plus/app/. $APP/ ; fi
-          # own identity, so it installs next to anything else
-          sed -i 's/applicationId = "org.vpinball.vpinball_bgfx"/applicationId = "org.vpinball.plus"/' $APP/build.gradle.kts
-          sed -i 's#<string name="app_name">Visual Pinball</string>#<string name="app_name">VPX Plus</string>#' $APP/src/main/res/values/strings.xml
-          base64 --decode plus/signing/vpxplus.jks.b64 > $APP/vpinball.jks
+        run: bash plus/prepare-app.sh
 
       - name: Build the app
         env:

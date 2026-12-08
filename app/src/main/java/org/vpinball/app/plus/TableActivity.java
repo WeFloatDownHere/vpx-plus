@@ -1,0 +1,222 @@
+package org.vpinball.app.plus;
+
+import android.app.Activity;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.io.File;
+import java.text.DateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+
+import static org.vpinball.app.plus.Ui.*;
+
+/** One table: play, status, stats, DMD and settings for just this table. */
+public final class TableActivity extends Activity {
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private Vpx.Table table;
+    private Meta.Info info;
+    private Ini ini;
+    private LinearLayout col;
+    private String rom;
+    private boolean scanned;
+    private Bitmap heroArt;
+    private boolean heroLoading;
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        String base = getIntent().getStringExtra("base");
+        File td = Vpx.tablesDir(this);
+        File f = td == null || base == null ? null : new File(td, base + ".vpx");
+        if (f == null || !f.isFile()) {
+            // fall back to a case-insensitive match (some file managers change the extension case)
+            for (Vpx.Table t : Vpx.listTables(this)) if (t.base.equals(base)) f = t.vpx;
+        }
+        if (f == null || !f.isFile()) { toast(this, "Table not found"); finish(); return; }
+        table = new Vpx.Table(f);
+        info = Meta.info(this, table.base);
+        ini = new Ini(Vpx.tableIni(this, table.base));
+        rom = Meta.cachedRom(this, table.vpx);
+        scanned = rom != null;
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(BG);
+        sv.setFitsSystemWindows(true);
+        col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(px(this, 16), px(this, 12), px(this, 16), px(this, 40));
+        Ui.MaxWidth mw = new Ui.MaxWidth(this, 760);
+        mw.addView(col);
+        sv.addView(mw);
+        setContentView(sv);
+        render();
+        if (!scanned) new Thread(new Runnable() { public void run() {
+            final String r = Meta.scanRom(TableActivity.this, table.vpx);
+            ui.post(new Runnable() { public void run() { rom = r; scanned = true; if (!isFinishing()) render(); } });
+        } }, "RomScan").start();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (table != null) { Engine.attach(this); Vpx.finishSession(this); ini.reload(); render(); Vpx.relaunchIfAsked(this); }
+    }
+
+
+    void render() {
+        col.removeAllViews();
+        // back
+        TextView back = text(this, "‹  Tables", 16, MUTE, true);
+        back.setMinHeight(px(this, 44));
+        back.setGravity(Gravity.CENTER_VERTICAL);
+        back.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { finish(); } });
+        col.addView(back);
+
+        // hero
+        final FrameLayout hero = new FrameLayout(this);
+        final ImageView img = new ImageView(this);
+        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        img.setClipToOutline(true);
+        int h = Math.abs(info.name.hashCode());
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{
+                Color.HSVToColor(new float[]{h % 360, 0.7f, 0.5f}), Color.HSVToColor(new float[]{(h + 50) % 360, 0.8f, 0.15f})});
+        g.setCornerRadius(px(this, 16));
+        img.setBackground(g);
+        hero.addView(img, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        col.addView(hero, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(this, 190)));
+        if (heroArt != null) img.setImageBitmap(heroArt);
+        else if (!heroLoading) {
+            heroLoading = true;
+            new Thread(new Runnable() { public void run() {
+                final Bitmap bm = Meta.loadArt(TableActivity.this, table.base, 1000);
+                ui.post(new Runnable() { public void run() { heroArt = bm; if (bm != null && !isFinishing()) render(); } });
+            } }, "Art").start();
+        }
+
+        TextView name = title(this, info.name);
+        name.setPadding(0, px(this, 14), 0, 0);
+        col.addView(name);
+        String sub = info.subtitle();
+        if (info.board.length() > 0) sub += (sub.length() > 0 ? " · " : "") + info.board;
+        col.addView(text(this, sub.length() > 0 ? sub + " · " + info.era() : info.era(), 15, MUTE, false));
+
+        // actions
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        TextView play = button(this, "Play", true, new Runnable() { public void run() {
+            String err = Vpx.launch(TableActivity.this, table);
+            if (err != null) toast(TableActivity.this, err);
+        } });
+        play.setTextSize(18);
+        actions.addView(play, new LinearLayout.LayoutParams(0, px(this, 54), 1));
+        final boolean fav = Vpx.favorites(this).contains(table.base);
+        TextView favB = button(this, fav ? "★ Favourite" : "☆ Favourite", false, new Runnable() { public void run() {
+            Vpx.setFavorite(TableActivity.this, table.base, !fav); render();
+        } });
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(this, 54));
+        flp.leftMargin = px(this, 10);
+        actions.addView(favB, flp);
+        col.addView(actions, fullWidth(this, 16));
+
+        // status
+        col.addView(header(this, "Ready to play?"));
+        LinearLayout st = card(this);
+        if (!scanned) statusRow(st, "ROM", "Checking the table script…", MUTE);
+        else if (rom == null || rom.length() == 0) statusRow(st, "ROM", "Not needed. This table doesn't use PinMAME.", GOOD);
+        else {
+            File z = Vpx.romZip(this, rom);
+            if (z != null) statusRow(st, "ROM " + rom, "Found: " + z.getAbsolutePath(), GOOD);
+            else {
+                File pm = Vpx.activePinmame(this);
+                statusRow(st, "ROM " + rom + " is missing", "Copy " + rom + ".zip (still zipped, name unchanged) to " +
+                        (pm == null ? "tables/pinmame/roms" : new File(pm, "roms").getAbsolutePath()), BAD);
+            }
+        }
+        st.addView(divider(this));
+        File b2s = Meta.findB2s(this, table.base);
+        statusRow(st, "Backglass", b2s != null ? "Found: " + b2s.getName() : "None. Optional: " + table.base + ".directb2s next to the table.", b2s != null ? GOOD : MUTE);
+        if (rom != null && rom.length() > 0) {
+            File pm = Vpx.activePinmame(this);
+            File ac = pm == null ? null : Vpx.childCI(Vpx.childCI(pm, "altcolor"), rom);
+            File as = pm == null ? null : Vpx.childCI(Vpx.childCI(pm, "altsound"), rom);
+            st.addView(divider(this));
+            statusRow(st, "Colour DMD (Serum/VNI)", ac != null ? "Installed" : "Not installed (optional)", ac != null ? GOOD : MUTE);
+            st.addView(divider(this));
+            statusRow(st, "AltSound", as != null ? "Installed" : "Not installed (optional)", as != null ? GOOD : MUTE);
+        }
+        col.addView(st);
+
+        // stats
+        int plays = Vpx.plays(this, table.base);
+        if (plays > 0) {
+            long last = Vpx.lastPlayed(this, table.base);
+            long secs = Vpx.playSeconds(this, table.base);
+            String s = plays + (plays == 1 ? " game" : " games") + " · " + (secs >= 3600 ? (secs / 3600) + " h " + (secs % 3600 / 60) + " min" : Math.max(1, secs / 60) + " min") +
+                    " played · last " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(new Date(last));
+            col.addView(text(this, s, 14, MUTE, false), fullWidth(this, 10));
+        }
+
+        // DMD for this table
+        col.addView(header(this, "DMD for this table"));
+        col.addView(DmdPanel.tableCard(this, table.base, rom, new Runnable() { public void run() { render(); } }));
+
+        // settings
+        col.addView(header(this, "Settings for this table"));
+        col.addView(text(this, "Changes save at once and apply the next time you play. Anything you leave alone follows the app settings. Adjust the camera live from the game menu (View).", 14, MUTE, false));
+        Settings.render(this, col, Settings.tableGroups(this), new Settings.TableValues(ini), false, "table");
+
+        // reset
+        LinearLayout danger = new LinearLayout(this);
+        danger.setOrientation(LinearLayout.VERTICAL);
+        danger.addView(button(this, "Reset camera only", false, new Runnable() { public void run() {
+            confirm(TableActivity.this, "Reset camera?", "Removes saved camera changes for every view of this table, including ones saved from the in-game menu. Fixes a table that looks tilted, zoomed or off-centre.", "Reset", new Runnable() { public void run() {
+                ini.removePrefix("TableOverride", "ViewDT"); ini.removePrefix("TableOverride", "ViewCab"); ini.removePrefix("TableOverride", "ViewFSS");
+                ini.save();
+                Vpx.prefs(TableActivity.this).edit().remove("view:" + table.base).remove("viewOrig:" + table.base).apply();
+                toast(TableActivity.this, "Camera reset"); render();
+            } });
+        } }), fullWidth(this, 20));
+        danger.addView(button(this, "Reset all settings for this table", false, new Runnable() { public void run() {
+            confirm(TableActivity.this, "Reset this table?", "Deletes " + table.base + ".ini, the DMD position and the colour choice for this table. Your app settings are not touched.", "Reset", new Runnable() { public void run() {
+                File f = ini.file();
+                if (f != null) f.delete();
+                ini.reload();
+                DmdColors.setOverride(TableActivity.this, table.base, null);
+                android.content.SharedPreferences.Editor e = Vpx.prefs(TableActivity.this).edit();
+                for (String k : Vpx.prefs(TableActivity.this).getAll().keySet())
+                    if (k.startsWith("dmdLay:" + table.base + ":") || k.equals("overlay:" + table.base) || k.equals("ovHidden:" + table.base)
+                        || k.equals("view:" + table.base) || k.equals("viewOrig:" + table.base)) e.remove(k);
+                e.apply();
+                toast(TableActivity.this, "Table reset");
+                render();
+            } });
+        } }), fullWidth(this, 8));
+        col.addView(danger);
+        col.addView(text(this, table.vpx.getAbsolutePath(), 12, FAINT, false), fullWidth(this, 16));
+    }
+
+    void statusRow(LinearLayout parent, String title, String detail, int color) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setPadding(0, px(this, 10), 0, px(this, 10));
+        r.addView(text(this, title, 16, color == BAD ? BAD : INK, true));
+        TextView d = text(this, detail, 13, color == GOOD ? GOOD : MUTE, false);
+        d.setTextIsSelectable(true);
+        r.addView(d);
+        parent.addView(r);
+    }
+}

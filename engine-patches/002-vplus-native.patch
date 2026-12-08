@@ -1,0 +1,38 @@
+diff --git a/lib/src/VPinballLib.cpp b/lib/src/VPinballLib.cpp
+index 08ad0cb..93e2cba 100644
+--- a/lib/src/VPinballLib.cpp
++++ b/lib/src/VPinballLib.cpp
+@@ -61,6 +61,10 @@ MSGPI_EXPORT void MSGPIAPI VNIPluginLoad(const uint32_t sessionId, const MsgPlug
+ MSGPI_EXPORT void MSGPIAPI VNIPluginUnload();
+ 
+ 
++#ifdef __ANDROID__
++void VPlusRegisterPlugins(MsgPI::MsgPluginManager& manager);
++#endif
++
+ namespace VPinballLib {
+ 
+ VPinballLib::VPinballLib()
+@@ -352,6 +356,10 @@ void VPinballLib::SetupStaticPlugins(MsgPI::MsgPluginManager& manager)
+       manager.RegisterPlugin(p.id, p.id, p.id, "", "", "", p.load, p.unload);
+    }
+ 
++#ifdef __ANDROID__
++   VPlusRegisterPlugins(manager);
++#endif
++
+ }
+ 
+ void VPinballLib::Log(VPINBALL_LOG_LEVEL level, const string& message)
+diff --git a/make/CMakeLists_app.txt b/make/CMakeLists_app.txt
+index 3ff42de..d55ee24 100644
+--- a/make/CMakeLists_app.txt
++++ b/make/CMakeLists_app.txt
+@@ -852,6 +852,7 @@ elseif(PLATFORM STREQUAL "ios" OR PLATFORM STREQUAL "ios-simulator" OR PLATFORM
+    if(PLATFORM STREQUAL "android")
+       list(APPEND VPINBALL_SOURCES
+          lib/bindings/java/jni/VPinballLib_JNI.cpp
++         lib/bindings/java/jni/VPlus_JNI.cpp
+       )
+    endif()
+ 

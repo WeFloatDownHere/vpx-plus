@@ -1,0 +1,24 @@
+#!/bin/bash
+# Replaces the official app's screens with VPX Plus. Run from the repository root of the build (with engine/ and plus/).
+set -e
+APP=engine/apps/android/app
+SRC=$APP/src/main/java/org/vpinball/app
+# official Kotlin app (screens, managers) is not used: only the engine bridge (jni/VPinballJNI.java) and SDL stay
+find $SRC -name '*.kt' -delete
+rm -rf $SRC/ui $SRC/util $SRC/di
+cp -r plus/app/src/main/java/. $APP/src/main/java/
+cp plus/app/src/main/AndroidManifest.xml $APP/src/main/AndroidManifest.xml
+mkdir -p $APP/src/plus
+cp -r plus/app/src/plus/. $APP/src/plus/
+# our own assets live beside the engine's (the engine's asset folder is wiped and refilled on every build)
+sed -i 's#sourceSets { named("main") { jniLibs.srcDir("src/main/jniLibs") } }#sourceSets { named("main") { jniLibs.srcDir("src/main/jniLibs"); assets.srcDir("src/plus/assets") } }#' $APP/build.gradle.kts
+grep -q 'src/plus/assets' $APP/build.gradle.kts
+# identity
+sed -i 's/applicationId = "org.vpinball.vpinball_bgfx"/applicationId = "org.vpinball.plus"/' $APP/build.gradle.kts
+sed -i 's#<string name="app_name">Visual Pinball</string>#<string name="app_name">VPX Plus</string>#' $APP/src/main/res/values/strings.xml
+# keep everything of ours (activities by manifest; JNI and callbacks by name)
+cat >> $APP/proguard-rules.pro <<'PRO'
+-keep class org.vpinball.app.** { *; }
+-keep interface org.vpinball.app.jni.** { *; }
+PRO
+base64 --decode plus/signing/vpxplus.jks.b64 > $APP/vpinball.jks

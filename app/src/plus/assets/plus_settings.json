@@ -1,0 +1,498 @@
+[
+ {
+  "title": "Picture",
+  "items": [
+   {
+    "section": "Player",
+    "key": "GfxBackend",
+    "type": "choiceString",
+    "label": "Graphics engine",
+    "desc": "Vulkan draws every part of the table correctly on most phones. Try OpenGL ES only if Vulkan has problems.",
+    "options": [
+     "Vulkan",
+     "OpenGLES"
+    ],
+    "labels": [
+     "Vulkan (recommended)",
+     "OpenGL ES"
+    ],
+    "def": "Vulkan",
+    "restart": true
+   },
+   {
+    "section": "Player",
+    "key": "MaxFramerate",
+    "label": "Frame rate",
+    "desc": "Lower saves battery and keeps the phone cooler.",
+    "type": "choiceFloat",
+    "min": -1.0,
+    "max": 1000.0,
+    "def": -1.0,
+    "values": [
+     -1,
+     30,
+     60,
+     90,
+     120,
+     0
+    ],
+    "labels": [
+     "Match screen",
+     "30",
+     "60",
+     "90",
+     "120",
+     "Unlimited"
+    ]
+   },
+   {
+    "section": "Player",
+    "key": "AAFactor",
+    "label": "Sharpness (render scale)",
+    "desc": "Above 100% looks crisper but needs more power.",
+    "type": "float",
+    "min": 0.5,
+    "max": 2.0,
+    "step": 0.05,
+    "def": 1.0,
+    "percent": true,
+    "restart": true
+   },
+   {
+    "section": "Player",
+    "key": "FXAA",
+    "label": "Edge smoothing",
+    "desc": "Select between different antialiasing techniques that offer different quality vs performance balances",
+    "type": "enum",
+    "def": 7.0,
+    "options": [
+     "Disabled",
+     "Fast FXAA",
+     "Standard FXAA",
+     "Quality FXAA",
+     "Fast NFAA",
+     "Standard DLAA",
+     "Quality SMAA",
+     "Quality FAAA"
+    ],
+    "restart": true
+   },
+   {
+    "section": "Player",
+    "key": "ShowFPS",
+    "label": "Show frame rate",
+    "desc": "Performance overlay display mode",
+    "type": "enum",
+    "def": 0.0,
+    "options": [
+     "Disable",
+     "FPS",
+     "Full"
+    ]
+   }
+  ]
+ },
+ {
+  "title": "Sound",
+  "items": [
+   {
+    "section": "Player",
+    "key": "MusicVolume",
+    "label": "Music and speech",
+    "desc": "Backglass speakers: music, callouts, ROM sound.",
+    "type": "int",
+    "min": 0.0,
+    "max": 100.0,
+    "def": 100.0,
+    "unit": "%"
+   },
+   {
+    "section": "Player",
+    "key": "SoundVolume",
+    "label": "Table sounds",
+    "desc": "Flippers, bumpers, ball rolling.",
+    "type": "int",
+    "min": 0.0,
+    "max": 100.0,
+    "def": 100.0,
+    "unit": "%"
+   }
+  ]
+ },
+ {
+  "title": "Lighting",
+  "items": [
+   {
+    "section": "Player",
+    "key": "OverrideTableEmissionScale",
+    "label": "Set my own room lighting",
+    "desc": "Otherwise each table uses its own.",
+    "type": "bool",
+    "def": false
+   },
+   {
+    "section": "Player",
+    "key": "EmissionScale",
+    "label": "Room lighting",
+    "desc": "Night (0%) to daylight (100%).",
+    "type": "float",
+    "min": 0.0,
+    "max": 1.0,
+    "def": 1.0,
+    "percent": true
+   }
+  ]
+ },
+ {
+  "title": "+Graphics details",
+  "items": [
+   {
+    "section": "Player",
+    "key": "PFReflection",
+    "label": "Reflection Quality",
+    "desc": "Limit the quality of reflections for better performance.\n'Dynamic' is recommended and will give the best results, but may harm performance.\n'Static Only' has no performance cost (except for VR rendering).\nOther options feature different trade-offs between quality and performance.",
+    "type": "enum",
+    "def": 5.0,
+    "options": [
+     "Disable Reflections",
+     "Balls Only",
+     "Static Only",
+     "Static & Balls",
+     "Static & Unsynced Dynamic",
+     "Dynamic"
+    ]
+   },
+   {
+    "section": "Player",
+    "key": "SSRefl",
+    "label": "Additive Screen Space Reflection",
+    "desc": "Add global screen space reflections to the entire scene (for tables that enable them)",
+    "type": "bool",
+    "def": true
+   },
+   {
+    "section": "Player",
+    "key": "ForceBloomOff",
+    "label": "Disable Bloom",
+    "desc": "Disable postprocessed bloom filter (always disabled for HDR)",
+    "type": "bool",
+    "def": false
+   },
+   {
+    "section": "Player",
+    "key": "ForceMotionBlurOff",
+    "label": "Disable Motion Blur",
+    "desc": "Disable ball motion blur.\nThis feature is BGFX only (and not supported in VR, stereo or headtracking)",
+    "type": "bool",
+    "def": false
+   },
+   {
+    "section": "Player",
+    "key": "DisableAO",
+    "label": "Disable Ambient Occlusion",
+    "desc": "",
+    "type": "bool",
+    "def": false
+   },
+   {
+    "section": "Player",
+    "key": "DynamicAO",
+    "label": "Dynamic Ambient Occlusion",
+    "desc": "",
+    "type": "bool",
+    "def": true
+   },
+   {
+    "section": "Player",
+    "key": "MSAASamples",
+    "label": "MSAA level",
+    "desc": "Set the amount of MSAA samples.\nMSAA can help reduce geometry aliasing at the cost of performance and GPU memory.\nThis can improve image quality if not using supersampling.\nNot available with DirectX 9",
+    "type": "enum",
+    "def": 0.0,
+    "options": [
+     "Disabled",
+     "4 Samples",
+     "6 Samples",
+     "8 Samples"
+    ],
+    "restart": true
+   },
+   {
+    "section": "Player",
+    "key": "Sharpen",
+    "label": "Post processed sharpening",
+    "desc": "Select between different sharpening techniques that offer different quality vs performance balances",
+    "type": "enum",
+    "def": 0.0,
+    "options": [
+     "Disabled",
+     "CAS",
+     "Bilateral CAS"
+    ]
+   },
+   {
+    "section": "Player",
+    "key": "MaxTexDimension",
+    "label": "Maximum texture dimension",
+    "desc": "Images sized above this limit will be automatically scaled down on load",
+    "type": "choiceInt",
+    "min": 512.0,
+    "max": 16384.0,
+    "values": [
+     1024,
+     2048,
+     3072,
+     4096,
+     8192,
+     16384
+    ],
+    "labels": [
+     "1024",
+     "2048",
+     "3072",
+     "4096",
+     "8192",
+     "Full"
+    ],
+    "restart": true,
+    "def": 3072
+   },
+   {
+    "section": "Player",
+    "key": "AlphaRampAccuracy",
+    "label": "Detail Level",
+    "desc": "Level of detail of the ramp and rubber meshes",
+    "type": "int",
+    "min": 1.0,
+    "max": 10.0,
+    "def": 10.0,
+    "restart": true
+   },
+   {
+    "section": "Player",
+    "key": "CompressTextures",
+    "label": "Compress Textures",
+    "desc": "Compress textures to GPU formats to reduce memory use (pre-processed on first load, cached afterwards). BGFX only",
+    "type": "bool",
+    "def": true,
+    "restart": true
+   },
+   {
+    "section": "Player",
+    "key": "ForceAnisotropicFiltering",
+    "label": "Force Anisotropic Filtering",
+    "desc": "Force anisotropic filtering for better rendering quality/texture clarity at the cost of a bit of performance",
+    "type": "bool",
+    "def": true,
+    "restart": true
+   },
+   {
+    "section": "Player",
+    "key": "SyncMode",
+    "label": "Synchronization",
+    "desc": "None: No synchronization.\nVertical Sync: Synchronize on video sync, avoids video tearing at the price of high visual latency.\nAdaptive Sync: Synchronize on video sync, except for late frames (below target FPS), also features higher visual latency (DirectX 9/OpenGL only, BGFX uses Vertical Sync instead).\nFrame Pacing: pace the frame rendering to limit visual latency, comes with the risk of introducing more stutters if the computer is not powerful enough.\nNot used in VR (synchronized by the VR runtime).",
+    "type": "enum",
+    "def": 3.0,
+    "options": [
+     "No Sync",
+     "Vertical Sync",
+     "Adaptive Sync",
+     "Frame Pacing"
+    ],
+    "restart": true
+   },
+   {
+    "section": "Player",
+    "key": "CacheMode",
+    "label": "Cache Mode",
+    "desc": "Use cache to limit stutters and speedup loading",
+    "type": "enum",
+    "def": 1.0,
+    "options": [
+     "Disabled",
+     "Preload Textures"
+    ],
+    "restart": true
+   }
+  ]
+ },
+ {
+  "title": "+Ball",
+  "items": [
+   {
+    "section": "Player",
+    "key": "BallAntiStretch",
+    "label": "Unstretch Ball",
+    "desc": "Compensate ball stretching",
+    "type": "bool",
+    "def": false
+   },
+   {
+    "section": "Player",
+    "key": "DisableLightingForBalls",
+    "label": "Disable Ball Lighting",
+    "desc": "Disable lighting and reflection effects on balls, e.g. to help the visually handicapped",
+    "type": "bool",
+    "def": false
+   },
+   {
+    "section": "Player",
+    "key": "BallTrail",
+    "label": "Ball Trail",
+    "desc": "Legacy Ball Trails, use as a replacement for ball motion blur on DirectX 9 or GL",
+    "type": "bool",
+    "def": false
+   },
+   {
+    "section": "Player",
+    "key": "BallTrailStrength",
+    "label": "Ball Trail Strength",
+    "desc": "Strength of the legacy Ball Trail",
+    "type": "float",
+    "min": 0.0,
+    "max": 5.0,
+    "def": 0.5
+   }
+  ]
+ },
+ {
+  "title": "+Feel and controls",
+  "items": [
+   {
+    "section": "Player",
+    "key": "NudgeStrength",
+    "label": "Visual Nudge Strength",
+    "desc": "Changes the visual effect/screen shaking when nudging the table",
+    "type": "float",
+    "min": 0.0,
+    "max": 2.0,
+    "def": 1.0
+   },
+   {
+    "section": "Player",
+    "key": "KeyboardNudgeStrength",
+    "label": "Keyboard Nudge Strength",
+    "desc": "Strength of the keyboard nudging mode",
+    "type": "float",
+    "min": 0.0,
+    "max": 2.0,
+    "def": 1.0
+   },
+   {
+    "section": "Player",
+    "key": "SimulatedPlumb",
+    "label": "Plumb Simulation",
+    "desc": "Enable/Disable mechanical Tilt plumb simulation",
+    "type": "bool",
+    "def": true
+   },
+   {
+    "section": "Player",
+    "key": "PlumbThresholdAngle",
+    "label": "Plumb Threshold",
+    "desc": "Define threshold angle at which a Tilt is triggered",
+    "type": "float",
+    "min": 0.15,
+    "max": 15.0,
+    "def": 4.0
+   },
+   {
+    "section": "Player",
+    "key": "PlungerRetract",
+    "label": "One Second Retract",
+    "desc": "Enable retracting the plunger after a 1 second press when using the digital plunger emulation through keyboard or joystick button",
+    "type": "bool",
+    "def": false
+   },
+   {
+    "section": "Player",
+    "key": "Mirror",
+    "label": "Mirror",
+    "desc": "Mirror the table (left <-> right)",
+    "type": "bool",
+    "def": false,
+    "restart": true
+   },
+   {
+    "section": "Player",
+    "key": "TouchOverlay",
+    "label": "Touch Overlay",
+    "desc": "Display an overlay showing touch regions",
+    "type": "bool",
+    "def": false
+   },
+   {
+    "section": "Player",
+    "key": "RumbleMode",
+    "label": "Rumble Mode",
+    "desc": "Use rumble motor(s) in attached input devices",
+    "type": "enum",
+    "def": 3.0,
+    "options": [
+     "Off",
+     "Table only (N/A yet)",
+     "Generic only (N/A yet)",
+     "Table with generic fallback"
+    ]
+   },
+   {
+    "section": "Player",
+    "key": "RumbleFlipperContact",
+    "label": "Flipper Contact Rumble",
+    "desc": "Strength of the rumble played when a ball hits a flipper, scaled by the impact speed (0 disables it)",
+    "type": "float",
+    "min": 0.0,
+    "max": 3.0,
+    "def": 1.0
+   },
+   {
+    "section": "Player",
+    "key": "RumbleBumper",
+    "label": "Bumper Rumble",
+    "desc": "Strength of the rumble played when a bumper fires (0 disables it)",
+    "type": "float",
+    "min": 0.0,
+    "max": 3.0,
+    "def": 1.0
+   },
+   {
+    "section": "Player",
+    "key": "RumbleSlingshot",
+    "label": "Slingshot Rumble",
+    "desc": "Strength of the rumble played when a slingshot fires (0 disables it)",
+    "type": "float",
+    "min": 0.0,
+    "max": 3.0,
+    "def": 1.0
+   }
+  ]
+ },
+ {
+  "title": "+Troubleshooting",
+  "items": [
+   {
+    "section": "Global",
+    "key": "EnableLog",
+    "label": "Enable Log",
+    "desc": "Enable general logging to the vpinball.log file",
+    "type": "bool",
+    "def": true
+   },
+   {
+    "section": "Global",
+    "key": "ResetLogOnPlay",
+    "label": "Reset Log on Play",
+    "desc": "Reset the log file when a table is played",
+    "type": "bool"
+   },
+   {
+    "section": "Player",
+    "key": "DetectHang",
+    "label": "Detect Script Hang",
+    "desc": "",
+    "type": "bool",
+    "def": false
+   }
+  ]
+ }
+]
