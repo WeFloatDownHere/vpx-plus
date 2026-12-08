@@ -104,7 +104,7 @@ public final class HomeActivity extends Activity {
     }
 
     void show(int t) {
-        if (transfer != null && t != 2) { transfer.stop(); transfer = null; }
+        if (transfer != null && t != 3) { transfer.stop(); transfer = null; }
         tab = t;
         Vpx.prefs(this).edit().putInt("tab", t).apply();
         buildNav();
@@ -116,15 +116,16 @@ public final class HomeActivity extends Activity {
                 if (tablesView.getParent() != null) ((ViewGroup) tablesView.getParent()).removeView(tablesView);
                 content.addView(tablesView);
                 break;
-            case 1: content.addView(scroll(DmdPanel.build(this, null))); break;
-            case 2: transfer = new TransferPanel(this); content.addView(scroll(transfer.build())); break;
+            case 1: content.addView(scroll(Catalog.build(this))); break;
+            case 2: content.addView(scroll(DmdPanel.build(this, null))); break;
+            case 3: transfer = new TransferPanel(this); content.addView(scroll(transfer.build())); break;
             default: content.addView(scroll(SettingsPanel.build(this))); break;
         }
     }
 
     void buildNav() {
         nav.removeAllViews();
-        String[] names = {"Tables", "DMD", "Transfer", "Settings"};
+        String[] names = {"Tables", "Find", "DMD", "Transfer", "Settings"};
         for (int i = 0; i < names.length; i++) {
             final int k = i;
             TextView t = text(this, names[i], 14, i == tab ? ACCENT : MUTE, true);
@@ -435,8 +436,9 @@ public final class HomeActivity extends Activity {
                 c.setPadding(px(HomeActivity.this, 16), px(HomeActivity.this, 14), px(HomeActivity.this, 16), px(HomeActivity.this, 16));
                 c.addView(text(HomeActivity.this, "No tables yet", 18, INK, true));
                 File td = Vpx.tablesDir(HomeActivity.this);
-                c.addView(text(HomeActivity.this, "Put .vpx files in " + (td == null ? "the tables folder" : td.getAbsolutePath()) + ", or send them from a computer with the Transfer tab.", 14, MUTE, false));
-                c.addView(Ui.button(HomeActivity.this, "Open Transfer", true, new Runnable() { public void run() { show(2); } }), fullWidth(HomeActivity.this, 12));
+                c.addView(text(HomeActivity.this, "Find a table, download it (and its ROM), then come back here: VPX Plus puts everything in the right place.", 14, MUTE, false));
+                c.addView(Ui.button(HomeActivity.this, "Find tables", true, new Runnable() { public void run() { show(1); } }), fullWidth(HomeActivity.this, 12));
+                c.addView(Ui.button(HomeActivity.this, "Send from a computer", false, new Runnable() { public void run() { show(3); } }), fullWidth(HomeActivity.this, 8));
                 empty.addView(c, fullWidth(HomeActivity.this, 16));
             } else if (shown.isEmpty()) {
                 empty.setVisibility(View.VISIBLE);

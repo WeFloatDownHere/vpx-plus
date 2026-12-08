@@ -57,7 +57,7 @@ public final class SettingsPanel {
         tr.addView(button(a, "Reset all settings on this page", false, new Runnable() { public void run() {
             confirm(a, "Reset app settings?", "Returns every setting on this page to its default. Table pages, DMD choices and your library are not touched.", "Reset", new Runnable() { public void run() {
                 Settings.resetAll(a);
-                if (a instanceof HomeActivity) ((HomeActivity) a).show(3);
+                if (a instanceof HomeActivity) ((HomeActivity) a).show(4);
             } });
         } }), fullWidth(a, 8));
         String ver = "";
@@ -98,7 +98,7 @@ public final class SettingsPanel {
             final int k = i;
             f.addView(chip(a, n[i], cur == i, new Runnable() { public void run() {
                 Vpx.prefs(a).edit().putInt("orient", k).apply();
-                if (a instanceof HomeActivity) ((HomeActivity) a).show(3);
+                if (a instanceof HomeActivity) ((HomeActivity) a).show(4);
             } }));
         }
         box.addView(f, fullWidth(a, 8));
@@ -142,7 +142,7 @@ public final class SettingsPanel {
                 Engine.setFloat("Player", "MaxFramerate", v[6]);
                 Engine.setInt("Player", "MaxTexDimension", (int) v[7]);
                 toast(a, names[k] + " set");
-                if (a instanceof HomeActivity) ((HomeActivity) a).show(3);
+                if (a instanceof HomeActivity) ((HomeActivity) a).show(4);
             } }));
         }
         box.addView(f, fullWidth(a, 8));
