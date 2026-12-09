@@ -18,10 +18,15 @@ public final class PadDiagram extends View {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
 
+    private android.graphics.Bitmap photo;
+
     public PadDiagram(Context c, int kind, boolean triggerFlippers) {
         super(c);
         this.kind = kind;
         this.triggerFlippers = triggerFlippers;
+        if (kind == Pad.PLAYSTATION) {
+            try { photo = android.graphics.BitmapFactory.decodeStream(c.getAssets().open("pad_ps.png")); } catch (Exception ignored) {}
+        }
         tp.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
         setContentDescription(describe());
     }
@@ -53,10 +58,51 @@ public final class PadDiagram extends View {
 
     @Override protected void onMeasure(int ws, int hs) {
         int w = MeasureSpec.getSize(ws);
-        setMeasuredDimension(w, (int) (w * 0.62f));
+        setMeasuredDimension(w, (int) (w * (photo != null ? 0.56f : 0.62f)));
+    }
+
+    /** The real controller picture with labels on both sides. Points are fractions of the picture. */
+    private void drawPhoto(Canvas c) {
+        float W = getWidth(), H = getHeight(), u = W / 100f;
+        float iw = W * 0.5f, ih = iw * photo.getHeight() / photo.getWidth();
+        float ix = (W - iw) / 2, iy = (H - ih) / 2 + 2 * u;
+        c.drawBitmap(photo, null, new RectF(ix, iy, ix + iw, iy + ih), p);
+        boolean sf = !triggerFlippers;
+        float lx = 1 * u, rx = 99 * u;
+        // left column
+        photoCallout(c, ix, iy, iw, ih, 0.221f, 0.12f, lx, 6 * u, (sf ? "L1" : "L2") + "  Left flipper", true, true, u);
+        photoCallout(c, ix, iy, iw, ih, 0.221f, 0.16f, lx, 13 * u, (sf ? "L2" : "L1") + "  Magna-save", true, false, u);
+        photoCallout(c, ix, iy, iw, ih, 0.314f, 0.238f, lx, 22 * u, "SHARE  Menu", true, false, u);
+        photoCallout(c, ix, iy, iw, ih, 0.17f, 0.367f, lx, 31 * u, "D-pad  Service menu", true, false, u);
+        photoCallout(c, ix, iy, iw, ih, 0.30f, 0.544f, lx, 40 * u, "Left stick  Nudge", true, false, u);
+        // right column
+        photoCallout(c, ix, iy, iw, ih, 0.780f, 0.12f, rx, 6 * u, (sf ? "R1" : "R2") + "  Right flipper", false, true, u);
+        photoCallout(c, ix, iy, iw, ih, 0.780f, 0.16f, rx, 13 * u, (sf ? "R2" : "R1") + "  Magna-save", false, false, u);
+        photoCallout(c, ix, iy, iw, ih, 0.691f, 0.238f, rx, 20 * u, "OPTIONS  Menu", false, true, u);
+        photoCallout(c, ix, iy, iw, ih, 0.83f, 0.267f, rx, 27 * u, "△  Insert coin", false, false, u);
+        photoCallout(c, ix, iy, iw, ih, 0.90f, 0.367f, rx, 33 * u, "○  Start game", false, false, u);
+        photoCallout(c, ix, iy, iw, ih, 0.83f, 0.462f, rx, 39 * u, "✕  Launch ball", false, false, u);
+        photoCallout(c, ix, iy, iw, ih, 0.69f, 0.544f, rx, 46 * u, "Right stick  Plunger", false, false, u);
+    }
+
+    private void photoCallout(Canvas c, float ix, float iy, float iw, float ih, float fx, float fy, float tx, float ty, String text, boolean left, boolean strong, float u) {
+        float px0 = ix + fx * iw, py0 = iy + fy * ih;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(strong ? Ui.ACCENT : 0xFFB5BED0);
+        c.drawCircle(px0, py0, 0.8f * u, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1.5f, 0.22f * u));
+        float ex = left ? tx + 22 * u : tx - 22 * u;
+        c.drawLine(px0, py0, ex, ty, p);
+        tp.setColor(strong ? Ui.INK : 0xFFC9D0DD);
+        tp.setTextSize(2.5f * u);
+        tp.setTextAlign(left ? Paint.Align.LEFT : Paint.Align.RIGHT);
+        c.drawText(text, tx, ty - 0.6f * u, tp);
+        c.drawLine(tx, ty, ex, ty, p);
     }
 
     @Override protected void onDraw(Canvas c) {
+        if (photo != null) { drawPhoto(c); return; }
         float W = getWidth(), H = getHeight();
         float u = W / 100f; // 1 unit = 1% of width
         float cx = W / 2;

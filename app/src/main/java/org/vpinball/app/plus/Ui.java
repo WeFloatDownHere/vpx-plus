@@ -52,8 +52,8 @@ public final class Ui {
         INK = (Integer) t[5]; MUTE = (Integer) t[6]; FAINT = (Integer) t[7]; ACCENT = (Integer) t[8]; ACCENT_INK = (Integer) t[9];
     }
 
-    /** In-game menu opacity, 40..100 (%). */
-    public static int menuOpacity(Context c) { return Math.max(40, Math.min(100, Vpx.prefs(c).getInt("menuOpacity", 94))); }
+    /** In-game menu opacity, 10..100 (%). */
+    public static int menuOpacity(Context c) { return Math.max(10, Math.min(100, Vpx.prefs(c).getInt("menuOpacity", 94))); }
 
     public static int withAlpha(int color, int pct) { return (color & 0x00FFFFFF) | (Math.round(255 * pct / 100f) << 24); }
 

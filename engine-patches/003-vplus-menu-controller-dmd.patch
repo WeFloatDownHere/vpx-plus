@@ -19,6 +19,59 @@ index 964162a..540995d 100644
     const int numberOfTimesToShowTouchMessage = g_settingsService.GetAppSettings().GetPlayer_NumberOfTimesToShowTouchMessage();
     if (m_liveUI == nullptr || m_vrDevice || numberOfTimesToShowTouchMessage == 0 || g_settingsService.GetAppSettings().GetPlayer_TouchOverlay())
        return;
+diff --git a/src/input/InputManager.cpp b/src/input/InputManager.cpp
+index 9e755ac..48fea18 100644
+--- a/src/input/InputManager.cpp
++++ b/src/input/InputManager.cpp
+@@ -283,6 +283,36 @@ bool InputManager::HasDeviceDefaultMapping(uint16_t deviceId) const
+    return static_cast<bool>(m_inputDevices[deviceId].m_defaultMapping);
+ }
+ 
++// VPX Plus: adds the device's default buttons for one action (other actions keep their custom buttons)
++void InputManager::ApplyDefaultDeviceMappingForAction(uint16_t deviceId, unsigned int action)
++{
++   if (deviceId >= m_inputDevices.size() || !m_inputDevices[deviceId].m_defaultMapping || action >= m_inputActions.size())
++      return;
++   class ApplyOne : public MappingSetupHandler
++   {
++   public:
++      ApplyOne(InputManager& manager, unsigned int action)
++         : m_manager(manager)
++         , m_action(action)
++      {
++      }
++      bool IsTestingMapping() const override { return false; };
++      void MapAction(const vector<ButtonMapping>& input, unsigned int action) override
++      {
++         if (action == m_action)
++            m_manager.m_inputActions[action]->AddMapping(input);
++      }
++      void MapPlunger(std::unique_ptr<PlungerSensor>) override { }
++      void MapNudge(std::unique_ptr<VPX::Physics::NudgeSensor>) override { }
++      InputManager& m_manager;
++      unsigned int m_action;
++   };
++   ApplyOne apply(*this, action);
++   m_inputDevices[deviceId].m_defaultMapping(apply);
++   m_inputActions[action]->SaveMapping(m_appSettings);
++   m_appSettings.Save();
++}
++
+ void InputManager::ApplyDefaultDeviceMapping(uint16_t deviceId)
+ {
+    assert(deviceId < m_inputDevices.size());
+diff --git a/src/input/InputManager.h b/src/input/InputManager.h
+index bcc5ca1..2f1d43f 100644
+--- a/src/input/InputManager.h
++++ b/src/input/InputManager.h
+@@ -103,6 +103,7 @@ public:
+    void ClearDeviceMappings(uint16_t deviceId);
+    bool HasDeviceDefaultMapping(uint16_t deviceId) const;
+    void ApplyDefaultDeviceMapping(uint16_t deviceId);
++   void ApplyDefaultDeviceMappingForAction(uint16_t deviceId, unsigned int action); // VPX Plus: one action only
+    uint16_t GetDeviceId(const string& settingsId) override;
+    const string& GetDeviceSettingId(uint16_t deviceId) const override;
+    const string& GetDeviceName(uint16_t deviceId) const;
 diff --git a/src/input/SDLInputHandler.h b/src/input/SDLInputHandler.h
 index b36907c..3f77f02 100644
 --- a/src/input/SDLInputHandler.h

@@ -135,7 +135,7 @@ public final class TableActivity extends Activity {
         play.setTextSize(18);
         actions.addView(play, new LinearLayout.LayoutParams(0, px(this, 54), 1));
         final boolean fav = Vpx.favorites(this).contains(table.base);
-        TextView favB = button(this, fav ? "★ Favourite" : "☆ Favourite", false, new Runnable() { public void run() {
+        TextView favB = button(this, fav ? "★ Favorite" : "☆ Favorite", false, new Runnable() { public void run() {
             Vpx.setFavorite(TableActivity.this, table.base, !fav); render();
         } });
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(this, 54));
@@ -165,7 +165,7 @@ public final class TableActivity extends Activity {
             File ac = pm == null ? null : Vpx.childCI(Vpx.childCI(pm, "altcolor"), rom);
             File as = pm == null ? null : Vpx.childCI(Vpx.childCI(pm, "altsound"), rom);
             st.addView(divider(this));
-            statusRow(st, "Colour DMD (Serum/VNI)", ac != null ? "Installed" : "Not installed (optional)", ac != null ? GOOD : MUTE);
+            statusRow(st, "Color DMD (Serum/VNI)", ac != null ? "Installed" : "Not installed (optional)", ac != null ? GOOD : MUTE);
             st.addView(divider(this));
             statusRow(st, "AltSound", as != null ? "Installed" : "Not installed (optional)", as != null ? GOOD : MUTE);
         }
@@ -194,7 +194,7 @@ public final class TableActivity extends Activity {
         LinearLayout danger = new LinearLayout(this);
         danger.setOrientation(LinearLayout.VERTICAL);
         danger.addView(button(this, "Reset camera only", false, new Runnable() { public void run() {
-            confirm(TableActivity.this, "Reset camera?", "Removes saved camera changes for every view of this table, including ones saved from the in-game menu. Fixes a table that looks tilted, zoomed or off-centre.", "Reset", new Runnable() { public void run() {
+            confirm(TableActivity.this, "Reset camera?", "Removes saved camera changes for every view of this table, including ones saved from the in-game menu. Fixes a table that looks tilted, zoomed or off-center.", "Reset", new Runnable() { public void run() {
                 ini.removePrefix("TableOverride", "ViewDT"); ini.removePrefix("TableOverride", "ViewCab"); ini.removePrefix("TableOverride", "ViewFSS");
                 ini.save();
                 Vpx.prefs(TableActivity.this).edit().remove("view:" + table.base).remove("viewOrig:" + table.base).apply();
@@ -202,7 +202,7 @@ public final class TableActivity extends Activity {
             } });
         } }), fullWidth(this, 20));
         danger.addView(button(this, "Reset all settings for this table", false, new Runnable() { public void run() {
-            confirm(TableActivity.this, "Reset this table?", "Deletes " + table.base + ".ini, the DMD position and the colour choice for this table. Your app settings are not touched.", "Reset", new Runnable() { public void run() {
+            confirm(TableActivity.this, "Reset this table?", "Deletes " + table.base + ".ini, the DMD position and the color choice for this table. Your app settings are not touched.", "Reset", new Runnable() { public void run() {
                 File f = ini.file();
                 if (f != null) f.delete();
                 ini.reload();

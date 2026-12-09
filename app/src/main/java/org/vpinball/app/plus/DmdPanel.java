@@ -81,15 +81,15 @@ public final class DmdPanel {
         col.addView(under, fullWidth(a, 8));
 
         // colour style
-        col.addView(header(a, "Colour style"));
+        col.addView(header(a, "Color style"));
         LinearLayout modes = card(a);
         int[] ids = {DmdColors.MODE_AUTO, DmdColors.MODE_PRESET, DmdColors.MODE_ROTATE, DmdColors.MODE_SHADES};
-        String[] names = {"Realistic", "One colour", "A different colour per table", "Full colour"};
+        String[] names = {"Realistic", "One color", "A different color per table", "Full color"};
         String[] notes = {
             "Matches the real machine: orange plasma for most 1990s games, amber LED for newer Stern, blue-green for Gottlieb System 80B.",
-            "Pick any colour, or mix your own.",
-            "Pick a few colours. Each table gets one of them automatically.",
-            "Every brightness level, or every part of the display, gets its own colour. Some effects move."};
+            "Pick any color, or mix your own.",
+            "Pick a few colors. Each table gets one of them automatically.",
+            "Every brightness level, or every part of the display, gets its own color. Some effects move."};
         for (int i = 0; i < ids.length; i++) {
             if (i > 0) modes.addView(divider(a));
             final int m = ids[i];
@@ -99,7 +99,7 @@ public final class DmdPanel {
 
         if (mode == DmdColors.MODE_PRESET) {
             final String cur = DmdColors.preset(a);
-            col.addView(header(a, "Colour"));
+            col.addView(header(a, "Color"));
             Ui.Flow f = swatches(a, new String[]{cur}, new SwatchPick() {
                 public void pick(String id) { p.edit().putString("dmdPreset", id).putInt("dmdMode", DmdColors.MODE_PRESET).apply(); again.run(); }
             });
@@ -113,7 +113,7 @@ public final class DmdPanel {
                 }), fullWidth(a, 10));
             }
         } else if (mode == DmdColors.MODE_ROTATE) {
-            col.addView(header(a, "Colours to use"));
+            col.addView(header(a, "Colors to use"));
             col.addView(text(a, "Tap to add or remove.", 13, MUTE, false));
             final Set<String> set = DmdColors.rotateSet(a);
             col.addView(swatches(a, set.toArray(new String[0]), new SwatchPick() {
@@ -123,7 +123,7 @@ public final class DmdPanel {
                 }
             }), fullWidth(a, 8));
             LinearLayout c = card(a);
-            c.addView(switchRow(a, "New colour every game", "Otherwise each table keeps its colour.", DmdColors.rotateEachLaunch(a), new Toggle() {
+            c.addView(switchRow(a, "New color every game", "Otherwise each table keeps its color.", DmdColors.rotateEachLaunch(a), new Toggle() {
                 public void set(boolean on) { p.edit().putBoolean("dmdRotateLaunch", on).apply(); again.run(); }
             }));
             col.addView(c, fullWidth(a, 10));
@@ -177,13 +177,13 @@ public final class DmdPanel {
         // per-ROM overview, folded
         final LinearLayout roms = card(a);
         roms.setVisibility(View.GONE);
-        final TextView show = text(a, "See the colour each ROM gets  ▾", 15, ACCENT, true);
+        final TextView show = text(a, "See the color each ROM gets  ▾", 15, ACCENT, true);
         show.setMinHeight(px(a, 48));
         show.setGravity(Gravity.CENTER_VERTICAL);
         show.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
-            if (roms.getVisibility() == View.VISIBLE) { roms.setVisibility(View.GONE); show.setText("See the colour each ROM gets  ▾"); return; }
+            if (roms.getVisibility() == View.VISIBLE) { roms.setVisibility(View.GONE); show.setText("See the color each ROM gets  ▾"); return; }
             roms.setVisibility(View.VISIBLE);
-            show.setText("Hide ROM colours  ▴");
+            show.setText("Hide ROM colors  ▴");
             roms.removeAllViews();
             roms.addView(text(a, "Loading…", 14, MUTE, false));
             new Thread(new Runnable() { public void run() {
@@ -267,13 +267,13 @@ public final class DmdPanel {
         final LinearLayout choices = new LinearLayout(a);
         choices.setOrientation(LinearLayout.VERTICAL);
         choices.setVisibility(View.GONE);
-        final TextView open = text(a, "Choose a colour for this table  ▾", 15, ACCENT, true);
+        final TextView open = text(a, "Choose a color for this table  ▾", 15, ACCENT, true);
         open.setMinHeight(px(a, 44));
         open.setGravity(Gravity.CENTER_VERTICAL);
         open.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
             boolean show = choices.getVisibility() != View.VISIBLE;
             choices.setVisibility(show ? View.VISIBLE : View.GONE);
-            open.setText(show ? "Hide colours  ▴" : "Choose a colour for this table  ▾");
+            open.setText(show ? "Hide colors  ▴" : "Choose a color for this table  ▾");
         } });
         c.addView(open);
         Ui.Flow f = new Ui.Flow(a);
@@ -304,7 +304,7 @@ public final class DmdPanel {
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
         if (withAuto) {
-            col.addView(header(a, "Full colour"));
+            col.addView(header(a, "Full color"));
             col.addView(paletteRow(a, new String[]{"auto", "Surprise me: a different one per table", "#FF2A2A", "#FFF02A", "#38FF5C", "#2AC8FF", "#FF2AD4"}, 2, "auto".equals(selected), null, pick), fullWidth(a, 8));
         }
         TextView h1 = text(a, "Effects", 15, MUTE, true);

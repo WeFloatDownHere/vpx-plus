@@ -161,10 +161,21 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
     /** Back opens the game menu; controller keys drive the menu while it is open (and never reach the game then). */
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (overlay != null) {
-            if (Pad.isPadKey(e) && overlay.onPadKey(e)) return true;
+            if (Pad.isPadKey(e)) { Pad.remember(e.getDevice()); if (overlay.onPadKey(e)) return true; }
             if (overlay.onKey(e)) return true;
         }
         return super.dispatchKeyEvent(e);
+    }
+
+    /** Controller sticks and the D-pad (sent as motion by many controllers) drive the menu while it is open. */
+    @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent e) {
+        int s = e.getSource();
+        if (overlay != null && ((s & android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK
+                || (s & android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD)) {
+            Pad.remember(e.getDevice());
+            if (overlay.onPadMotionEvent(e)) return true;
+        }
+        return super.dispatchGenericMotionEvent(e);
     }
 
     @Override public void onBackPressed() {

@@ -29,6 +29,9 @@ public final class VPlusJNI {
     public static native void AssignCapture(int index, boolean add);
     /** mode 0 clears, 1 restores the default */
     public static native void ResetAction(int index, int mode);
+    public static native void ResetAllActions();
+    /** True while the engine shows its own loading/preparing screen. */
+    public static native boolean EngineUiOpen();
     public static native void SetTouchOverlay(boolean show);
     public static native void FlashTouchAreas(int ms);
 }

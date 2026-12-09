@@ -79,7 +79,7 @@ public final class Service {
                 "Test enters the diagnostics and steps through them.",
                 new Button[]{b("Test", K7)}, new Button[]{b("Slam tilt", SLAM)});
         return new Panel(s, "Coin door", true,
-            "This table's system isn't recognised, so these are the standard service keys (7, 8, 9, 0). Most machines use them for their coin door buttons.",
+            "This table's system isn't recognized, so these are the standard service keys (7, 8, 9, 0). Most machines use them for their coin door buttons.",
             new Button[]{b("Button 7", K7), b("Button 8", K8), b("Button 9", K9), b("Button 0", K0)}, new Button[]{b("Slam tilt", SLAM)});
     }
 

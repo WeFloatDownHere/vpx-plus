@@ -46,11 +46,11 @@ public final class Vpx {
         if (!note.exists()) {
             try {
                 java.io.FileWriter w = new java.io.FileWriter(note);
-                w.write("VPX Plus library\n\nDrop downloaded tables, ROMs, backglasses and colour files straight into this folder\n"
+                w.write("VPX Plus library\n\nDrop downloaded tables, ROMs, backglasses and color files straight into this folder\n"
                         + "(zipped or not). VPX Plus sorts them into the right place the next time you open it:\n\n"
                         + "  Tables  - .vpx tables, .directb2s backglasses, table images and settings\n"
                         + "  ROMs    - ROM .zip files (keep them zipped, e.g. afm_113b.zip)\n"
-                        + "  altcolor, altsound - colour DMD and sound packs (one folder per ROM)\n");
+                        + "  altcolor, altsound - color DMD and sound packs (one folder per ROM)\n");
                 w.close();
             } catch (Exception ignored) {}
         }

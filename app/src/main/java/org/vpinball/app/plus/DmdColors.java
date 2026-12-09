@@ -69,7 +69,7 @@ public final class DmdColors {
         {"fx-synth", "Synthwave", "y", "0", "#FF2BD6", "#B04CFF", "#2AC8FF"},
         {"fx-aurora", "Aurora", "x", "1", "#3DFFB0", "#2AC8FF", "#B04CFF", "#3DFFB0"},
         {"fx-prism", "Prism", "d", "1", "#FF2A2A", "#FFF02A", "#2AC8FF", "#FF2AD4"},
-        {"fx-cycle", "Colour cycle", "t", "1", "#FF2A2A", "#FFF02A", "#38FF5C", "#2AC8FF", "#FF2AD4", "#FF2A2A"},
+        {"fx-cycle", "Color cycle", "t", "1", "#FF2A2A", "#FFF02A", "#38FF5C", "#2AC8FF", "#FF2AD4", "#FF2A2A"},
         {"fx-candy", "Candy stripes", "x", "0", "#FF4FA0", "#FFF6A8", "#00C2C7", "#FF4FA0"},
     };
 

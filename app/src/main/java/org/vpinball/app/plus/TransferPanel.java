@@ -52,7 +52,7 @@ public final class TransferPanel {
         if (pmRel.length() > 0) pmRel += "/";
         String[][] rows = {{"Zipped downloads (table packs)", "Unpacked and sorted automatically"}, {".vpx, .directb2s, images, .ini", Vpx.relative(a, Vpx.tablesDir(a)) + "/"},
                 {"ROM .zip (short names like afm_113b.zip)", pmRel + "ROMs/"},
-                {".cRZ, .pal, .vni colour files", pmRel + "altcolor/<rom>/"}, {".nv", pmRel + "nvram/"}, {".mp3, .ogg", "music/"}};
+                {".cRZ, .pal, .vni color files", pmRel + "altcolor/<rom>/"}, {".nv", pmRel + "nvram/"}, {".mp3, .ogg", "music/"}};
         for (int i = 0; i < rows.length; i++) {
             if (i > 0) w.addView(divider(a));
             LinearLayout r = new LinearLayout(a);

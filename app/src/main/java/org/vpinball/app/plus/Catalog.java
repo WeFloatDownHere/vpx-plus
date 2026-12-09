@@ -196,7 +196,7 @@ public final class Catalog {
         final LinearLayout list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
         col.addView(list, fullWidth(a, 8));
-        final TextView status = text(a, "Loading the catalogue…", 14, MUTE, false);
+        final TextView status = text(a, "Loading the catalog…", 14, MUTE, false);
         list.addView(status);
 
         final String[] filter = {Vpx.prefs(a).getString("catFilter", "VPX tables")};
@@ -245,7 +245,7 @@ public final class Catalog {
                 ui.post(new Runnable() { public void run() { all[0] = g; apply[0].run(); } });
             } catch (final Exception e) {
                 ui.post(new Runnable() { public void run() {
-                    status.setText("Couldn't load the catalogue. Check your internet connection and open this tab again.");
+                    status.setText("Couldn't load the catalog. Check your internet connection and open this tab again.");
                 } });
             }
         } });
@@ -330,7 +330,7 @@ public final class Catalog {
             col.addView(text(a, have ? "You already have this ROM." : "Only download a ROM from a source that has the rights to share it.", 12, have ? GOOD : FAINT, false));
         }
         section(a, col, "Backglass", o.optJSONArray("b2sFiles"), false);
-        section(a, col, "Colour DMD", o.optJSONArray("altColorFiles"), false);
+        section(a, col, "Color DMD", o.optJSONArray("altColorFiles"), false);
         section(a, col, "Instruction card", o.optJSONArray("ruleFiles"), false);
         section(a, col, "Video", o.optJSONArray("tutorialFiles"), false);
         String ipdb = o.optString("ipdbUrl", "");

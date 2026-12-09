@@ -355,7 +355,7 @@ public final class HomeActivity extends Activity {
             for (int i = 0; i < Math.min(3, n); i++) names.append(i > 0 ? ", " : "").append(fresh.get(i).getName());
             if (n > 3) names.append(" and ").append(n - 3).append(" more");
             c.addView(text(HomeActivity.this, names.toString(), 13, MUTE, false));
-            c.addView(text(HomeActivity.this, "Tables, ROMs, backglasses and colour files are unpacked and put in the right folders for you.", 13, MUTE, false));
+            c.addView(text(HomeActivity.this, "Tables, ROMs, backglasses and color files are unpacked and put in the right folders for you.", 13, MUTE, false));
             LinearLayout btns = new LinearLayout(HomeActivity.this);
             btns.setGravity(Gravity.END);
             btns.addView(Ui.button(HomeActivity.this, "Not now", false, new Runnable() { public void run() {
@@ -395,7 +395,7 @@ public final class HomeActivity extends Activity {
             Set<String> eras = new LinkedHashSet<String>();
             for (Vpx.Table t : all) eras.add(Meta.info(HomeActivity.this, t.base).era());
             List<String> opts = new ArrayList<String>();
-            opts.add("All"); opts.add("Favourites"); opts.add("Recent"); opts.add("Needs ROM");
+            opts.add("All"); opts.add("Favorites"); opts.add("Recent"); opts.add("Needs ROM");
             for (String e : new String[]{"EM", "Solid state", "DMD", "Modern", "Original", "Other"}) if (eras.contains(e)) opts.add(e);
             if (!opts.contains(filter)) filter = "All";
             for (final String o : opts) {
@@ -421,10 +421,10 @@ public final class HomeActivity extends Activity {
             shown.clear();
             for (Vpx.Table t : all) {
                 Meta.Info i = Meta.info(HomeActivity.this, t.base);
-                if (filter.equals("Favourites") && !favs.contains(t.base)) continue;
+                if (filter.equals("Favorites") && !favs.contains(t.base)) continue;
                 if (filter.equals("Recent") && Vpx.lastPlayed(HomeActivity.this, t.base) == 0) continue;
                 if (filter.equals("Needs ROM") && !needsRom(t)) continue;
-                if (!filter.equals("All") && !filter.equals("Favourites") && !filter.equals("Recent") && !filter.equals("Needs ROM") && !i.era().equals(filter)) continue;
+                if (!filter.equals("All") && !filter.equals("Favorites") && !filter.equals("Recent") && !filter.equals("Needs ROM") && !i.era().equals(filter)) continue;
                 if (query.length() > 0) {
                     String rom = Meta.cachedRom(HomeActivity.this, t.vpx);
                     String hay = (t.base + " " + i.name + " " + i.manufacturer + " " + i.year + " " + (rom == null ? "" : rom)).toLowerCase(Locale.US);

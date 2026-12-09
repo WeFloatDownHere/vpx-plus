@@ -127,6 +127,16 @@ template <typename F> static void RunOnMain(F&& f)
    }, fn, true);
 }
 
+// Default keys for one action, plus the default controller buttons for it on every connected controller
+static void ResetOne(InputManager& im, unsigned int index)
+{
+   const auto& actions = im.GetInputActions();
+   actions[index]->SetMapping(actions[index]->GetDefaultMappingString());
+   for (uint16_t id : im.GetAllDevices())
+      if (im.GetDeviceType(id) == InputManager::DeviceType::Joystick && im.IsDeviceConnected(id) && im.HasDeviceDefaultMapping(id))
+         im.ApplyDefaultDeviceMappingForAction(id, index);
+}
+
 static bool IsVR(const string& label)
 {
    return label.rfind("VR ", 0) == 0 || label.find("VR View") != string::npos;
@@ -263,11 +273,37 @@ JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_ResetAction(JNIEnv*, j
       if (mode == 0)
          actions[index]->ClearMapping();
       else
-         actions[index]->SetMapping(actions[index]->GetDefaultMappingString());
+         ResetOne(g_pplayer->m_pininput, (unsigned int)index);
       Settings& settings = g_settingsService.GetAppSettings();
       actions[index]->SaveMapping(settings);
       settings.Save();
    });
+}
+
+// Every action back to its default keys and, for connected controllers, their default buttons
+JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_ResetAllActions(JNIEnv*, jclass)
+{
+   RunOnMain([]() {
+      if (!g_pplayer)
+         return;
+      InputManager& im = g_pplayer->m_pininput;
+      const auto& actions = im.GetInputActions();
+      for (size_t i = 0; i < actions.size(); i++)
+         actions[i]->SetMapping(actions[i]->GetDefaultMappingString());
+      for (uint16_t id : im.GetAllDevices())
+         if (im.GetDeviceType(id) == InputManager::DeviceType::Joystick && im.IsDeviceConnected(id) && im.HasDeviceDefaultMapping(id))
+            im.ApplyDefaultDeviceMapping(id);
+      Settings& settings = g_settingsService.GetAppSettings();
+      for (size_t i = 0; i < actions.size(); i++)
+         actions[i]->SaveMapping(settings);
+      settings.Save();
+   });
+}
+
+// True while the engine shows one of its own screens (loading/preparing progress)
+JNIEXPORT jboolean JNICALL Java_org_vpinball_app_jni_VPlusJNI_EngineUiOpen(JNIEnv*, jclass)
+{
+   return (g_pplayer && g_pplayer->m_liveUI && g_pplayer->m_liveUI->IsInGameUIOpened()) ? JNI_TRUE : JNI_FALSE;
 }
 
 // Shows the touch areas always (saved), or not

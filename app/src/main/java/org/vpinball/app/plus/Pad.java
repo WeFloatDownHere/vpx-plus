@@ -40,14 +40,32 @@ public final class Pad {
         return GENERIC;
     }
 
-    /** The first connected game controller, or null. */
+    private static volatile int lastPadId = -1;
+
+    /** Notes the controller that just sent something (the most reliable way to know one is in use). */
+    public static void remember(InputDevice d) {
+        if (d != null && isPad(d)) lastPadId = d.getId();
+    }
+
+    public static boolean isPad(InputDevice d) {
+        if (d == null || d.isVirtual()) return false;
+        String n = d.getName() == null ? "" : d.getName().toLowerCase(java.util.Locale.US);
+        if (n.contains("touchpad") || n.contains("motion sensor") || n.contains("uinput-fpc")) return false;
+        int s = d.getSources();
+        if ((s & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (s & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) return true;
+        boolean[] has = d.hasKeys(KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_START);
+        return has[0] && has[1];
+    }
+
+    /** The connected game controller (the last one used first), or null. */
     public static InputDevice connected() {
+        if (lastPadId >= 0) {
+            InputDevice d = InputDevice.getDevice(lastPadId);
+            if (d != null) return d;
+        }
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice d = InputDevice.getDevice(id);
-            if (d == null || d.isVirtual()) continue;
-            int s = d.getSources();
-            if ((s & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD && (d.getName() == null || !d.getName().toLowerCase(java.util.Locale.US).contains("touchpad")))
-                return d;
+            if (isPad(d)) return d;
         }
         return null;
     }
@@ -157,6 +175,7 @@ public final class Pad {
      */
     public static boolean screenKey(android.app.Activity a, KeyEvent e, Runnable prevTab, Runnable nextTab) {
         if (!isPadKey(e)) return false;
+        remember(e.getDevice());
         int k = e.getKeyCode();
         boolean up = e.getAction() == KeyEvent.ACTION_UP;
         if (k == KeyEvent.KEYCODE_BUTTON_A) {

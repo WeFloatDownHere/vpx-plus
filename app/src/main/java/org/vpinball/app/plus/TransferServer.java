@@ -266,7 +266,7 @@ public final class TransferServer {
             + ".bar{height:6px;background:#31271f;border-radius:3px;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:#ff7a3d}"
             + ".ok{color:#7bd88f}.err{color:#ff6b5e}h2{font-size:20px;margin:28px 0 8px}ul{padding-left:20px;color:#b3a597}small{color:#7d7064}"
             + "</style></head><body><main><h1>Send to Visual Pinball</h1>"
-            + "<p>Drop tables, backglasses, ROMs and colour files. They go to the right folder automatically.</p>"
+            + "<p>Drop tables, backglasses, ROMs and color files. They go to the right folder automatically.</p>"
             + "<div id=drop tabindex=0><b>Drop files here</b>or tap to choose<input id=f type=file multiple hidden></div>"
             + "<div class=row><label for=d>Put files in</label><select id=d><option value=auto>The right place (automatic)</option>"
             + "<option value=tables>tables (tables, backglasses, images, .ini)</option><option value=roms>pinmame/roms (ROM .zip)</option>"
