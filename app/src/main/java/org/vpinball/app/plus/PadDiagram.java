@@ -24,7 +24,7 @@ public final class PadDiagram extends View {
         super(c);
         this.kind = kind;
         this.triggerFlippers = triggerFlippers;
-        if (kind == Pad.PLAYSTATION) {
+        if (kind != Pad.XBOX && kind != Pad.NINTENDO) { // PlayStation, and the default picture for unknown controllers
             try { photo = android.graphics.BitmapFactory.decodeStream(c.getAssets().open("pad_ps.png")); } catch (Exception ignored) {}
         }
         tp.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
@@ -53,52 +53,135 @@ public final class PadDiagram extends View {
         String[] f = face();
         return (triggerFlippers ? l2() + " and " + r2() : l1() + " and " + r1()) + ": flippers. "
                 + (triggerFlippers ? l1() + " and " + r1() : l2() + " and " + r2()) + ": magna-save. "
-                + f[2] + ": launch ball. " + f[1] + ": start. " + f[0] + ": insert coin. " + start() + ": menu. Left stick: nudge. Right stick: plunger. D-pad: service buttons.";
+                + f[2] + ": launch ball. " + f[1] + ": start. " + f[0] + ": insert coin. " + start() + ": menu. Left stick: nudge. Right stick: plunger. D-pad up and down: volume. D-pad right: service menu. D-pad left: cancel.";
     }
 
     @Override protected void onMeasure(int ws, int hs) {
         int w = MeasureSpec.getSize(ws);
-        setMeasuredDimension(w, (int) (w * (photo != null ? 0.56f : 0.62f)));
+        setMeasuredDimension(w, (int) (w * (photo != null ? 0.54f : 0.62f)));
     }
 
-    /** The real controller picture with labels on both sides. Points are fractions of the picture. */
+    // ------------------------------------------------------------------ live highlighting
+    // Buttons on the picture. Points are fractions of the picture; r is the glow radius as a fraction of its width.
+    static final int L1 = 0, R1 = 1, L2 = 2, R2 = 3, SHARE = 4, OPTIONS = 5, DUP = 6, DDOWN = 7, DLEFT = 8, DRIGHT = 9,
+            TRI = 10, CIR = 11, CRO = 12, SQU = 13, LS = 14, RS = 15, N = 16;
+    static final float[][] AT = {
+            {0.194f, 0.030f, 0.055f}, {0.808f, 0.030f, 0.055f}, {0.194f, 0.000f, 0.050f}, {0.808f, 0.000f, 0.050f},
+            {0.292f, 0.151f, 0.026f}, {0.703f, 0.142f, 0.026f},
+            {0.181f, 0.215f, 0.032f}, {0.181f, 0.383f, 0.032f}, {0.118f, 0.298f, 0.032f}, {0.244f, 0.298f, 0.032f},
+            {0.819f, 0.183f, 0.040f}, {0.892f, 0.298f, 0.040f}, {0.819f, 0.414f, 0.040f}, {0.741f, 0.298f, 0.040f},
+            {0.331f, 0.515f, 0.072f}, {0.674f, 0.515f, 0.072f}};
+    private final boolean[] lit = new boolean[N];
+
+    private void light(int b, boolean on) {
+        if (b < 0 || lit[b] == on) return;
+        lit[b] = on;
+        invalidate();
+    }
+
+    /** A controller key went down or up while the picture is shown. */
+    public void onKey(android.view.KeyEvent e) {
+        boolean on = e.getAction() == android.view.KeyEvent.ACTION_DOWN;
+        int b;
+        switch (e.getKeyCode()) {
+            case android.view.KeyEvent.KEYCODE_BUTTON_L1: b = L1; break;
+            case android.view.KeyEvent.KEYCODE_BUTTON_R1: b = R1; break;
+            case android.view.KeyEvent.KEYCODE_BUTTON_L2: b = L2; break;
+            case android.view.KeyEvent.KEYCODE_BUTTON_R2: b = R2; break;
+            case android.view.KeyEvent.KEYCODE_BUTTON_SELECT: b = SHARE; break;
+            case android.view.KeyEvent.KEYCODE_BUTTON_START: b = OPTIONS; break;
+            case android.view.KeyEvent.KEYCODE_BUTTON_Y: b = TRI; break;
+            case android.view.KeyEvent.KEYCODE_BUTTON_B: b = CIR; break;
+            case android.view.KeyEvent.KEYCODE_BUTTON_A: b = CRO; break;
+            case android.view.KeyEvent.KEYCODE_BUTTON_X: b = SQU; break;
+            case android.view.KeyEvent.KEYCODE_BUTTON_THUMBL: b = LS; break;
+            case android.view.KeyEvent.KEYCODE_BUTTON_THUMBR: b = RS; break;
+            case android.view.KeyEvent.KEYCODE_DPAD_UP: b = DUP; break;
+            case android.view.KeyEvent.KEYCODE_DPAD_DOWN: b = DDOWN; break;
+            case android.view.KeyEvent.KEYCODE_DPAD_LEFT: b = DLEFT; break;
+            case android.view.KeyEvent.KEYCODE_DPAD_RIGHT: b = DRIGHT; break;
+            default: b = -1;
+        }
+        light(b, on);
+    }
+
+    private boolean stickL, stickR;
+
+    /** Sticks, triggers and the D-pad (when it arrives as axes). */
+    public void onMotion(android.view.MotionEvent e) {
+        float hx = e.getAxisValue(android.view.MotionEvent.AXIS_HAT_X), hy = e.getAxisValue(android.view.MotionEvent.AXIS_HAT_Y);
+        light(DLEFT, hx < -0.5f); light(DRIGHT, hx > 0.5f); light(DUP, hy < -0.5f); light(DDOWN, hy > 0.5f);
+        float lt = Math.max(e.getAxisValue(android.view.MotionEvent.AXIS_LTRIGGER), e.getAxisValue(android.view.MotionEvent.AXIS_BRAKE));
+        float rt = Math.max(e.getAxisValue(android.view.MotionEvent.AXIS_RTRIGGER), e.getAxisValue(android.view.MotionEvent.AXIS_GAS));
+        light(L2, lt > 0.3f); light(R2, rt > 0.3f);
+        boolean l = Math.hypot(e.getAxisValue(android.view.MotionEvent.AXIS_X), e.getAxisValue(android.view.MotionEvent.AXIS_Y)) > 0.5;
+        boolean r = Math.hypot(e.getAxisValue(android.view.MotionEvent.AXIS_Z), e.getAxisValue(android.view.MotionEvent.AXIS_RZ)) > 0.5;
+        if (l != stickL) { stickL = l; light(LS, l); }
+        if (r != stickR) { stickR = r; light(RS, r); }
+    }
+
+    private boolean anyLit(int... ids) { for (int i : ids) if (lit[i]) return true; return false; }
+
+    /** The real controller picture with labels on both sides; pressed buttons light up with their label. */
     private void drawPhoto(Canvas c) {
         float W = getWidth(), H = getHeight(), u = W / 100f;
         float iw = W * 0.5f, ih = iw * photo.getHeight() / photo.getWidth();
-        float ix = (W - iw) / 2, iy = (H - ih) / 2 + 2 * u;
+        float ix = (W - iw) / 2, iy = (H - ih) / 2 + 3 * u;
         c.drawBitmap(photo, null, new RectF(ix, iy, ix + iw, iy + ih), p);
+        // glow over pressed buttons
+        for (int i = 0; i < N; i++) {
+            if (!lit[i]) continue;
+            float x = ix + AT[i][0] * iw, y = iy + AT[i][1] * ih, r = AT[i][2] * iw;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0x66FFD740);
+            c.drawCircle(x, y, r * 1.35f, p);
+            p.setColor(0xCCFFD740);
+            c.drawCircle(x, y, r * 0.8f, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(2, 0.35f * u));
+            p.setColor(0xFFFFFFFF);
+            c.drawCircle(x, y, r * 1.35f, p);
+        }
         boolean sf = !triggerFlippers;
         float lx = 1 * u, rx = 99 * u;
+        int fl = sf ? L1 : L2, ml = sf ? L2 : L1, fr = sf ? R1 : R2, mr = sf ? R2 : R1;
         // left column
-        photoCallout(c, ix, iy, iw, ih, 0.221f, 0.12f, lx, 6 * u, (sf ? "L1" : "L2") + "  Left flipper", true, true, u);
-        photoCallout(c, ix, iy, iw, ih, 0.221f, 0.16f, lx, 13 * u, (sf ? "L2" : "L1") + "  Magna-save", true, false, u);
-        photoCallout(c, ix, iy, iw, ih, 0.314f, 0.238f, lx, 22 * u, "SHARE  Menu", true, false, u);
-        photoCallout(c, ix, iy, iw, ih, 0.17f, 0.367f, lx, 31 * u, "D-pad  Service menu", true, false, u);
-        photoCallout(c, ix, iy, iw, ih, 0.30f, 0.544f, lx, 40 * u, "Left stick  Nudge", true, false, u);
+        photoCallout(c, ix, iy, iw, ih, fl, lx, 5 * u, (sf ? "L1" : "L2") + "  Left flipper", true, true, u, fl);
+        photoCallout(c, ix, iy, iw, ih, ml, lx, 11 * u, (sf ? "L2" : "L1") + "  Magna-save", true, false, u, ml);
+        photoCallout(c, ix, iy, iw, ih, SHARE, lx, 17 * u, "SHARE  Menu", true, false, u, SHARE);
+        photoCallout(c, ix, iy, iw, ih, DUP, lx, 23 * u, "D-pad ↑ ↓  Volume", true, false, u, DUP, DDOWN);
+        photoCallout(c, ix, iy, iw, ih, DLEFT, lx, 29 * u, "D-pad ←  Cancel", true, false, u, DLEFT);
+        photoCallout(c, ix, iy, iw, ih, DRIGHT, lx, 35 * u, "D-pad →  Service menu", true, false, u, DRIGHT);
+        photoCallout(c, ix, iy, iw, ih, LS, lx, 45 * u, "Left stick  Nudge", true, false, u, LS);
         // right column
-        photoCallout(c, ix, iy, iw, ih, 0.780f, 0.12f, rx, 6 * u, (sf ? "R1" : "R2") + "  Right flipper", false, true, u);
-        photoCallout(c, ix, iy, iw, ih, 0.780f, 0.16f, rx, 13 * u, (sf ? "R2" : "R1") + "  Magna-save", false, false, u);
-        photoCallout(c, ix, iy, iw, ih, 0.691f, 0.238f, rx, 20 * u, "OPTIONS  Menu", false, true, u);
-        photoCallout(c, ix, iy, iw, ih, 0.83f, 0.267f, rx, 27 * u, "△  Insert coin", false, false, u);
-        photoCallout(c, ix, iy, iw, ih, 0.90f, 0.367f, rx, 33 * u, "○  Start game", false, false, u);
-        photoCallout(c, ix, iy, iw, ih, 0.83f, 0.462f, rx, 39 * u, "✕  Launch ball", false, false, u);
-        photoCallout(c, ix, iy, iw, ih, 0.69f, 0.544f, rx, 46 * u, "Right stick  Plunger", false, false, u);
+        photoCallout(c, ix, iy, iw, ih, fr, rx, 5 * u, (sf ? "R1" : "R2") + "  Right flipper", false, true, u, fr);
+        photoCallout(c, ix, iy, iw, ih, mr, rx, 11 * u, (sf ? "R2" : "R1") + "  Magna-save", false, false, u, mr);
+        photoCallout(c, ix, iy, iw, ih, OPTIONS, rx, 17 * u, "OPTIONS  Menu", false, true, u, OPTIONS);
+        photoCallout(c, ix, iy, iw, ih, TRI, rx, 23 * u, "△  Insert coin", false, false, u, TRI);
+        photoCallout(c, ix, iy, iw, ih, CIR, rx, 29 * u, "○  Start game", false, false, u, CIR);
+        photoCallout(c, ix, iy, iw, ih, CRO, rx, 35 * u, "✕  Launch ball", false, false, u, CRO);
+        photoCallout(c, ix, iy, iw, ih, RS, rx, 45 * u, "Right stick  Plunger", false, false, u, RS);
     }
 
-    private void photoCallout(Canvas c, float ix, float iy, float iw, float ih, float fx, float fy, float tx, float ty, String text, boolean left, boolean strong, float u) {
-        float px0 = ix + fx * iw, py0 = iy + fy * ih;
+    private void photoCallout(Canvas c, float ix, float iy, float iw, float ih, int at, float tx, float ty, String text, boolean left, boolean strong, float u, int... ids) {
+        boolean on = anyLit(ids);
+        // the line goes to the lit part when one is (the D-pad has several)
+        int target = at;
+        for (int i : ids) if (lit[i]) target = i;
+        float px0 = ix + AT[target][0] * iw, py0 = iy + AT[target][1] * ih;
+        int col = on ? Pad.RING : strong ? Ui.ACCENT : 0xFFB5BED0;
         p.setStyle(Paint.Style.FILL);
-        p.setColor(strong ? Ui.ACCENT : 0xFFB5BED0);
-        c.drawCircle(px0, py0, 0.8f * u, p);
+        p.setColor(col);
+        c.drawCircle(px0, py0, (on ? 1.2f : 0.8f) * u, p);
         p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(Math.max(1.5f, 0.22f * u));
-        float ex = left ? tx + 22 * u : tx - 22 * u;
+        p.setStrokeWidth(Math.max(on ? 3f : 1.5f, (on ? 0.45f : 0.22f) * u));
+        float ex = left ? tx + 23 * u : tx - 23 * u;
         c.drawLine(px0, py0, ex, ty, p);
-        tp.setColor(strong ? Ui.INK : 0xFFC9D0DD);
-        tp.setTextSize(2.5f * u);
-        tp.setTextAlign(left ? Paint.Align.LEFT : Paint.Align.RIGHT);
-        c.drawText(text, tx, ty - 0.6f * u, tp);
         c.drawLine(tx, ty, ex, ty, p);
+        tp.setColor(on ? Pad.RING : strong ? Ui.INK : 0xFFC9D0DD);
+        tp.setTextSize((on ? 2.8f : 2.5f) * u);
+        tp.setTextAlign(left ? Paint.Align.LEFT : Paint.Align.RIGHT);
+        c.drawText(text, tx, ty - 0.7f * u, tp);
     }
 
     @Override protected void onDraw(Canvas c) {

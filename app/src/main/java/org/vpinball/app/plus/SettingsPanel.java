@@ -72,7 +72,7 @@ public final class SettingsPanel {
         } }), fullWidth(a, 8));
         String ver = "";
         try { PackageInfo pi = a.getPackageManager().getPackageInfo(a.getPackageName(), 0); ver = pi.versionName; } catch (Exception ignored) {}
-        tr.addView(text(a, "VPX Plus " + ver + ", built on the Visual Pinball engine (GPLv3). Table data from the Virtual Pinball Spreadsheet.", 12, FAINT, false), fullWidth(a, 12));
+        tr.addView(text(a, "VPX Plus " + ver + ", built on the Visual Pinball engine (GPLv3). Table data from the Virtual Pinball Spreadsheet. ROM checks use PinMAME's ROM list. High score locations from pinmame-nvram-maps by Tom Collins and contributors (ODbL 1.0).", 12, FAINT, false), fullWidth(a, 12));
         col.addView(tr);
         return col;
     }

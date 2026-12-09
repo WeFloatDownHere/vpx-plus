@@ -306,6 +306,34 @@ JNIEXPORT jboolean JNICALL Java_org_vpinball_app_jni_VPlusJNI_EngineUiOpen(JNIEn
    return (g_pplayer && g_pplayer->m_liveUI && g_pplayer->m_liveUI->IsInGameUIOpened()) ? JNI_TRUE : JNI_FALSE;
 }
 
+// Game sound volume, 0..100. which: 0 backglass (ROM / music), 1 playfield (mechanical sounds). Applied live and saved.
+JNIEXPORT jint JNICALL Java_org_vpinball_app_jni_VPlusJNI_GetVolume(JNIEnv*, jclass, jint which)
+{
+   int v = -1;
+   RunOnMain([&v, which]() {
+      if (g_pplayer)
+         v = (int)lroundf(100.f * (which == 0 ? g_pplayer->m_backglassVolume : g_pplayer->m_playfieldVolume));
+   });
+   return v;
+}
+
+JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_SetVolume(JNIEnv*, jclass, jint which, jint value)
+{
+   RunOnMain([which, value]() {
+      const int v = value < 0 ? 0 : value > 100 ? 100 : (int)value;
+      Settings& settings = g_settingsService.GetAppSettings();
+      if (which == 0) settings.SetPlayer_MusicVolume(v, false);
+      else settings.SetPlayer_SoundVolume(v, false);
+      settings.Save();
+      if (g_pplayer)
+      {
+         if (which == 0) g_pplayer->m_backglassVolume = (float)v / 100.f;
+         else g_pplayer->m_playfieldVolume = (float)v / 100.f;
+         g_pplayer->UpdateVolume();
+      }
+   });
+}
+
 // Shows the touch areas always (saved), or not
 JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_SetTouchOverlay(JNIEnv*, jclass, jboolean show)
 {
@@ -431,6 +459,55 @@ JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_SetView(JNIEnv*, jclas
       }
       delete c;
    }, new ViewChange { field, value }, false);
+}
+
+// After the screen changed size (folding / unfolding, split screen): makes sure the engine reads the new window size
+// and lays the table out again for the new shape. surfaceW/H are the size Android gave the game's view, for the log.
+JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_Resync(JNIEnv*, jclass, jint surfaceW, jint surfaceH)
+{
+   SDL_RunOnMainThread([](void* ud) {
+      int* sz = static_cast<int*>(ud);
+      if (g_pplayer && g_pplayer->m_playfieldWnd)
+      {
+         g_pplayer->m_playfieldWnd->OnResized();
+         PLOGI << "VPX Plus resize: view " << sz[0] << 'x' << sz[1] << ", window " << g_pplayer->m_playfieldWnd->GetWidth() << 'x' << g_pplayer->m_playfieldWnd->GetHeight()
+               << " (" << g_pplayer->m_playfieldWnd->GetPixelWidth() << 'x' << g_pplayer->m_playfieldWnd->GetPixelHeight() << " px)";
+         if (g_pplayer->m_renderer)
+         {
+            g_pplayer->m_renderer->InvalidateLayout();
+            g_pplayer->m_renderer->DisableStaticPrePass(true);
+            g_pplayer->m_renderer->DisableStaticPrePass(false); // redo the static pre-render at the new size
+         }
+      }
+      delete[] sz;
+   }, new int[2] { surfaceW, surfaceH }, false);
+}
+
+// The engine's own starting point of view for the Camera mode on this screen shape (landscape or portrait), as
+// the 13 fields of GetView. Returns false when no table is running.
+JNIEXPORT jboolean JNICALL Java_org_vpinball_app_jni_VPlusJNI_GetDefaultCamera(JNIEnv* env, jclass, jfloatArray out)
+{
+   if (!g_pplayer || !g_pplayer->m_ptable || !g_pplayer->m_playfieldWnd)
+      return JNI_FALSE;
+   const Settings& s = g_settingsService.GetAppSettings();
+   const bool portrait = g_pplayer->m_playfieldWnd->GetWidth() < g_pplayer->m_playfieldWnd->GetHeight();
+   const ViewSetup& cur = g_pplayer->m_ptable->GetViewSetup();
+   jfloat v[13];
+   v[0] = 1.f; // camera
+   v[1] = portrait ? s.GetDefaultCamera_FSSLookAt() : s.GetDefaultCamera_DesktopLookAt();
+   v[2] = portrait ? s.GetDefaultCamera_FSSFov() : s.GetDefaultCamera_DesktopFov();
+   v[3] = 0.f;
+   v[4] = portrait ? s.GetDefaultCamera_FSSScaleX() : s.GetDefaultCamera_DesktopScaleX();
+   v[5] = portrait ? s.GetDefaultCamera_FSSScaleY() : s.GetDefaultCamera_DesktopScaleY();
+   v[6] = portrait ? s.GetDefaultCamera_FSSScaleZ() : s.GetDefaultCamera_DesktopScaleZ();
+   v[7] = CMTOVPU(portrait ? s.GetDefaultCamera_FSSCamX() : s.GetDefaultCamera_DesktopCamX());
+   v[8] = CMTOVPU(portrait ? s.GetDefaultCamera_FSSCamY() : s.GetDefaultCamera_DesktopCamY());
+   v[9] = CMTOVPU(portrait ? s.GetDefaultCamera_FSSCamZ() : s.GetDefaultCamera_DesktopCamZ());
+   v[10] = 0.f;
+   v[11] = portrait ? s.GetDefaultCamera_FSSViewVOfs() : s.GetDefaultCamera_DesktopViewVOfs();
+   v[12] = cur.mViewportRotation;
+   env->SetFloatArrayRegion(out, 0, 13, v);
+   return JNI_TRUE;
 }
 
 // Re-enables the static pre-render pass once editing is done (better performance).

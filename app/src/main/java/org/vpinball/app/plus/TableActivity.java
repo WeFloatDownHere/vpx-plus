@@ -36,6 +36,9 @@ public final class TableActivity extends Activity {
     private boolean scanned;
     private Bitmap heroArt;
     private boolean heroLoading;
+    private RomCheck.Result romResult;
+    private boolean romChecking;
+    private static final int PICK_ROM = 41;
 
     @Override protected void onCreate(Bundle b) {
         Ui.applyTheme(this);
@@ -66,15 +69,80 @@ public final class TableActivity extends Activity {
         sv.addView(mw);
         setContentView(sv);
         render();
-        if (!scanned) new Thread(new Runnable() { public void run() {
-            final String r = Meta.scanRom(TableActivity.this, table.vpx);
-            ui.post(new Runnable() { public void run() { rom = r; scanned = true; if (!isFinishing()) render(); } });
-        } }, "RomScan").start();
+        checkRom(null);
+    }
+
+    /** Finds the table's ROM (from its script) and checks it, off the main thread; then runs after (may be null). */
+    void checkRom(final Runnable after) {
+        if (romChecking) return;
+        romChecking = true;
+        new Thread(new Runnable() { public void run() {
+            final String r = scanned ? rom : Meta.scanRom(TableActivity.this, table.vpx);
+            final RomCheck.Result res = RomCheck.check(TableActivity.this, r == null ? "" : r);
+            ui.post(new Runnable() { public void run() {
+                romChecking = false;
+                rom = r; scanned = true; romResult = res;
+                if (isFinishing()) return;
+                render();
+                if (after != null) after.run();
+            } });
+        } }, "RomCheck").start();
+    }
+
+    /** Play, after making sure the ROM is there and right. */
+    void play() {
+        if (romResult == null) { toast(this, "Checking the ROM…"); checkRom(new Runnable() { public void run() { play(); } }); return; }
+        final RomCheck.Result r = romResult;
+        if (!r.playable()) {
+            popup(this, r.title, r.detail + "\n\nAdd the ROM, then press Play again.", null,
+                    "Add ROM file", new Runnable() { public void run() { pickRom(); } }, "Close", null);
+            return;
+        }
+        if (r.status == RomCheck.MISMATCH) {
+            popup(this, r.title, r.detail, null, "Play anyway", new Runnable() { public void run() { launch(); } },
+                    "Add the right ROM", new Runnable() { public void run() { pickRom(); } }, "Cancel", null);
+            return;
+        }
+        launch();
+    }
+
+    void launch() {
+        String err = Vpx.launch(this, table);
+        if (err != null) toast(this, err);
+    }
+
+    void pickRom() {
+        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(android.content.Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"});
+        try { startActivityForResult(i, PICK_ROM); } catch (Exception e) { toast(this, "No file picker on this phone."); }
+    }
+
+    @Override protected void onActivityResult(int req, int res, android.content.Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != PICK_ROM || res != RESULT_OK || data == null || data.getData() == null || rom == null) return;
+        final android.net.Uri uri = data.getData();
+        final String want = romResult != null && romResult.status == RomCheck.PARENT_MISSING ? romResult.parent : rom;
+        toast(this, "Checking the file…");
+        new Thread(new Runnable() { public void run() {
+            final String msg = RomCheck.importZip(TableActivity.this, uri, want);
+            ui.post(new Runnable() { public void run() {
+                if (isFinishing()) return;
+                toast(TableActivity.this, msg);
+                romResult = null;
+                checkRom(null);
+            } });
+        } }, "RomImport").start();
     }
 
     @Override protected void onResume() {
         super.onResume();
-        if (table != null) { Engine.attach(this); Vpx.finishSession(this); ini.reload(); render(); Vpx.relaunchIfAsked(this); }
+        if (table != null) {
+            Engine.attach(this); Vpx.finishSession(this); ini.reload();
+            if (romResult != null) checkRom(null); // files may have been added meanwhile (cheap: results are cached)
+            render(); Vpx.relaunchIfAsked(this);
+        }
     }
 
 
@@ -128,10 +196,7 @@ public final class TableActivity extends Activity {
         // actions
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER_VERTICAL);
-        TextView play = button(this, "Play", true, new Runnable() { public void run() {
-            String err = Vpx.launch(TableActivity.this, table);
-            if (err != null) toast(TableActivity.this, err);
-        } });
+        TextView play = button(this, "Play", true, new Runnable() { public void run() { play(); } });
         play.setTextSize(18);
         actions.addView(play, new LinearLayout.LayoutParams(0, px(this, 54), 1));
         final boolean fav = Vpx.favorites(this).contains(table.base);
@@ -146,15 +211,15 @@ public final class TableActivity extends Activity {
         // status
         col.addView(header(this, "Ready to play?"));
         LinearLayout st = card(this);
-        if (!scanned) statusRow(st, "ROM", "Checking the table script…", MUTE);
-        else if (rom == null || rom.length() == 0) statusRow(st, "ROM", "Not needed. This table doesn't use PinMAME.", GOOD);
+        if (!scanned || romResult == null) statusRow(st, "ROM", "Checking the table and its ROM…", MUTE);
+        else if (romResult.status == RomCheck.NOT_NEEDED) statusRow(st, "ROM", "Not needed. This table doesn't use PinMAME.", GOOD);
         else {
-            File z = Vpx.romZip(this, rom);
-            if (z != null) statusRow(st, "ROM " + rom, "Found: " + z.getAbsolutePath(), GOOD);
-            else {
-                File pm = Vpx.activePinmame(this);
-                statusRow(st, "ROM " + rom + " is missing", "Copy " + rom + ".zip (still zipped, name unchanged) to " +
-                        (pm == null ? "the ROMs folder" : new File(pm, "ROMs").getAbsolutePath()), BAD);
+            int col = romResult.status == RomCheck.OK || romResult.status == RomCheck.UNVERIFIED ? GOOD : BAD;
+            statusRow(st, romResult.title, romResult.detail, col);
+            if (romResult.warn()) {
+                st.addView(Ui.text(this, RomCheck.OWN_FILES.explain(romResult.status == RomCheck.PARENT_MISSING ? romResult.parent : rom), 13, MUTE, false));
+                TextView add = button(this, romResult.status == RomCheck.PARENT_MISSING ? "Add " + romResult.parent + ".zip" : "Add ROM file", false, new Runnable() { public void run() { pickRom(); } });
+                st.addView(add, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(this, 46)) {{ topMargin = px(TableActivity.this, 8); bottomMargin = px(TableActivity.this, 6); }});
             }
         }
         st.addView(divider(this));
@@ -170,6 +235,15 @@ public final class TableActivity extends Activity {
             statusRow(st, "AltSound", as != null ? "Installed" : "Not installed (optional)", as != null ? GOOD : MUTE);
         }
         col.addView(st);
+
+        // high scores
+        if (rom != null && rom.length() > 0 && romResult != null && romResult.status != RomCheck.NOT_NEEDED) {
+            col.addView(header(this, "High scores"));
+            LinearLayout hs = card(this);
+            hs.setPadding(px(this, 14), px(this, 12), px(this, 14), px(this, 12));
+            hs.addView(HighScores.section(this, rom, info.name));
+            col.addView(hs);
+        }
 
         // stats
         int plays = Vpx.plays(this, table.base);

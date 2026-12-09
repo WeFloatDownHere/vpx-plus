@@ -32,11 +32,21 @@ public final class Pad {
 
     public static int kindOf(InputDevice d) {
         if (d == null) return GENERIC;
+        int k = kindOfName(d.getName());
         int v = d.getVendorId();
-        String n = d.getName() == null ? "" : d.getName().toLowerCase(java.util.Locale.US);
-        if (v == 0x054C || n.contains("wireless controller") || n.contains("dualsense") || n.contains("dualshock") || n.contains("playstation")) return PLAYSTATION;
-        if (v == 0x045E || n.contains("xbox")) return XBOX;
-        if (v == 0x057E || n.contains("pro controller") || n.contains("joy-con") || n.contains("nintendo")) return NINTENDO;
+        if (v == 0x054C) return PLAYSTATION;
+        if (v == 0x045E) return XBOX;
+        if (v == 0x057E) return NINTENDO;
+        return k;
+    }
+
+    /** Controller kind from a name (Android's or the game engine's, e.g. "PS4 Controller"). */
+    public static int kindOfName(String name) {
+        String n = name == null ? "" : name.toLowerCase(java.util.Locale.US);
+        if (n.contains("wireless controller") || n.contains("dualsense") || n.contains("dualshock") || n.contains("playstation")
+                || n.contains("ps3") || n.contains("ps4") || n.contains("ps5")) return PLAYSTATION;
+        if (n.contains("xbox")) return XBOX;
+        if (n.contains("pro controller") || n.contains("joy-con") || n.contains("nintendo") || n.contains("switch")) return NINTENDO;
         return GENERIC;
     }
 
@@ -94,7 +104,7 @@ public final class Pad {
             @Override public void draw(Canvas cv) {
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(Ui.px(c, 3));
-                p.setColor(Ui.ACCENT);
+                p.setColor(RING);
                 float k = Ui.px(c, 2);
                 cv.drawRoundRect(getBounds().left + k, getBounds().top + k, getBounds().right - k, getBounds().bottom - k, Ui.px(c, 12), Ui.px(c, 12), p);
             }
@@ -105,25 +115,149 @@ public final class Pad {
         return s;
     }
 
-    /** Gives focus to the first focusable view inside root (so the controller has somewhere to start). */
+    // ------------------------------------------------------------------ controller selection over the game
+    // Android's own focus does not work on top of the game (the screen is in "touch mode", where buttons can't take
+    // focus), so menus drawn over the game keep their own selection: a bright ring around the chosen item.
+
+    private static java.lang.ref.WeakReference<View> sel;
+    private static final java.util.WeakHashMap<View, Drawable> oldFg = new java.util.WeakHashMap<View, Drawable>();
+
+    /** The colour of the controller selection ring: bright and different from every theme's accent. */
+    public static final int RING = 0xFFFFD740;
+
+    static Drawable selectionRing(final Context c) {
+        return new Drawable() {
+            final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override public void draw(Canvas cv) {
+                android.graphics.Rect b = getBounds();
+                float r = Ui.px(c, 14);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0x26FFD740);
+                cv.drawRoundRect(b.left, b.top, b.right, b.bottom, r, r, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Ui.px(c, 3));
+                p.setColor(RING);
+                float k = Ui.px(c, 1.5f);
+                cv.drawRoundRect(b.left + k, b.top + k, b.right - k, b.bottom - k, r, r, p);
+            }
+            @Override public void setAlpha(int a) {}
+            @Override public void setColorFilter(android.graphics.ColorFilter f) {}
+            @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        };
+    }
+
+    /** Moves the controller selection to v (null clears it) and scrolls it into view. */
+    public static void select(final View v) {
+        View o = sel == null ? null : sel.get();
+        if (o == v) { if (v != null) scrollIntoView(v); return; }
+        if (o != null && oldFg.containsKey(o)) { o.setForeground(oldFg.remove(o)); }
+        sel = v == null ? null : new java.lang.ref.WeakReference<View>(v);
+        if (v == null) return;
+        oldFg.put(v, v.getForeground());
+        v.setForeground(selectionRing(v.getContext()));
+        v.post(new Runnable() { public void run() { scrollIntoView(v); } });
+    }
+
+    /** The selected item if it is inside root and on screen. */
+    public static View selected(View root) {
+        View v = sel == null ? null : sel.get();
+        return v != null && v.isShown() && isInside(v, root) ? v : null;
+    }
+
+    public static int selectedIndex(View root) {
+        View v = selected(root);
+        return v == null ? -1 : items(root).indexOf(v);
+    }
+
+    public static void selectIndex(View root, int i) {
+        List<View> l = items(root);
+        if (l.isEmpty()) return;
+        select(l.get(Math.max(0, Math.min(l.size() - 1, i))));
+    }
+
+    /** Selects the first item inside root (so the controller has somewhere to start). */
     public static void focusFirst(View root) {
         if (root == null) return;
+        List<View> l = items(root);
+        if (!l.isEmpty()) select(l.get(0));
+    }
+
+    /** Everything a controller can choose inside root, in reading order. */
+    static List<View> items(View root) {
         List<View> l = new ArrayList<View>();
-        collect(root, l);
-        if (!l.isEmpty()) l.get(0).requestFocus();
+        if (root instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) root;
+            for (int i = 0; i < g.getChildCount(); i++) collect(g.getChildAt(i), l);
+        }
+        return l;
     }
 
     static void collect(View v, List<View> out) {
-        if (v.getVisibility() != View.VISIBLE) return;
-        if (v.isFocusable() && !(v instanceof ViewGroup && ((ViewGroup) v).getChildCount() > 0 && !v.hasOnClickListeners())) { out.add(v); return; }
+        if (v.getVisibility() != View.VISIBLE || !v.isEnabled()) return;
+        boolean container = v instanceof ViewGroup && ((ViewGroup) v).getChildCount() > 0 && !v.hasOnClickListeners();
+        boolean choosable = v instanceof SeekBar || v.hasOnClickListeners() || (v.isClickable() && !container);
+        if (choosable && !container) { out.add(v); return; }
+        if (choosable && v.hasOnClickListeners()) { out.add(v); return; }
         if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) collect(g.getChildAt(i), out);
         }
     }
 
+    static android.graphics.RectF rect(View v) {
+        int[] xy = new int[2];
+        v.getLocationOnScreen(xy);
+        return new android.graphics.RectF(xy[0], xy[1], xy[0] + v.getWidth(), xy[1] + v.getHeight());
+    }
+
+    /** The nearest item from 'from' in a direction (View.FOCUS_UP / DOWN / LEFT / RIGHT), or null. */
+    static View nearest(View root, View from, int dir) {
+        android.graphics.RectF f = rect(from);
+        View best = null;
+        float bestScore = Float.MAX_VALUE;
+        for (View v : items(root)) {
+            if (v == from || v.getWidth() == 0) continue;
+            android.graphics.RectF r = rect(v);
+            float major, minor;
+            if (dir == View.FOCUS_UP || dir == View.FOCUS_DOWN) {
+                boolean ok = dir == View.FOCUS_UP ? r.centerY() < f.centerY() - 2 && r.top < f.top : r.centerY() > f.centerY() + 2 && r.bottom > f.bottom;
+                if (!ok) continue;
+                major = dir == View.FOCUS_UP ? Math.max(0, f.top - r.bottom) : Math.max(0, r.top - f.bottom);
+                minor = r.right < f.left ? f.left - r.right : r.left > f.right ? r.left - f.right : 0;
+            } else {
+                boolean ok = dir == View.FOCUS_LEFT ? r.centerX() < f.centerX() - 2 && r.left < f.left : r.centerX() > f.centerX() + 2 && r.right > f.right;
+                if (!ok) continue;
+                major = dir == View.FOCUS_LEFT ? Math.max(0, f.left - r.right) : Math.max(0, r.left - f.right);
+                minor = r.bottom < f.top ? f.top - r.bottom : r.top > f.bottom ? r.top - f.bottom : 0;
+                if (minor > Math.max(f.height(), r.height())) continue; // left / right stays on the same row
+            }
+            float score = major + minor * 4;
+            if (score < bestScore) { bestScore = score; best = v; }
+        }
+        return best;
+    }
+
+    /** Moves a slider like a finger would (so it saves and updates exactly as after a drag). */
+    static void nudgeSlider(SeekBar sb, int sign) {
+        int min = android.os.Build.VERSION.SDK_INT >= 26 ? sb.getMin() : 0, max = sb.getMax();
+        if (max <= min) return;
+        int step = Math.max(1, (max - min) / 50);
+        int target = Math.max(min, Math.min(max, sb.getProgress() + sign * step));
+        int avail = sb.getWidth() - sb.getPaddingLeft() - sb.getPaddingRight();
+        if (avail <= 0) return;
+        float x = sb.getPaddingLeft() + avail * (target - min) / (float) (max - min);
+        float y = sb.getHeight() / 2f;
+        long t = android.os.SystemClock.uptimeMillis();
+        android.view.MotionEvent d = android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, x, y, 0);
+        android.view.MotionEvent u = android.view.MotionEvent.obtain(t, t + 16, android.view.MotionEvent.ACTION_UP, x, y, 0);
+        sb.dispatchTouchEvent(d);
+        sb.dispatchTouchEvent(u);
+        d.recycle();
+        u.recycle();
+    }
+
     /**
-     * Moves focus / clicks inside root for a controller key. Returns true if handled.
+     * Moves the selection / presses inside root for a controller key. Returns true if handled.
      * Used where the normal Android focus handling doesn't run (on top of the game).
      */
     public static boolean navigate(View root, KeyEvent e, Runnable back, Runnable prevTab, Runnable nextTab) {
@@ -132,10 +266,15 @@ public final class Pad {
         if (k == KeyEvent.KEYCODE_BUTTON_B || k == KeyEvent.KEYCODE_BACK) { if (!down && back != null) back.run(); return true; }
         if (k == KeyEvent.KEYCODE_BUTTON_L1) { if (down && e.getRepeatCount() == 0 && prevTab != null) prevTab.run(); return true; }
         if (k == KeyEvent.KEYCODE_BUTTON_R1) { if (down && e.getRepeatCount() == 0 && nextTab != null) nextTab.run(); return true; }
-        View f = root.findFocus();
+        View f = selected(root);
         if (k == KeyEvent.KEYCODE_BUTTON_A || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) {
             if (f == null) { if (down) focusFirst(root); return true; }
-            if (!down) f.performClick();
+            if (!down && !(f instanceof SeekBar)) {
+                f.setPressed(true);
+                final View ff = f;
+                f.postDelayed(new Runnable() { public void run() { ff.setPressed(false); } }, 120);
+                f.performClick();
+            }
             return true;
         }
         int dir = k == KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP : k == KeyEvent.KEYCODE_DPAD_DOWN ? View.FOCUS_DOWN
@@ -144,18 +283,11 @@ public final class Pad {
         if (!down) return true;
         if (f == null) { focusFirst(root); return true; }
         if (f instanceof SeekBar && (dir == View.FOCUS_LEFT || dir == View.FOCUS_RIGHT)) {
-            SeekBar sb = (SeekBar) f;
-            int step = Math.max(1, sb.getMax() / 50);
-            sb.setProgress(sb.getProgress() + (dir == View.FOCUS_RIGHT ? step : -step));
-            // let listeners act as for a finished drag
-            sb.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, dir == View.FOCUS_RIGHT ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT));
+            nudgeSlider((SeekBar) f, dir == View.FOCUS_RIGHT ? 1 : -1);
             return true;
         }
-        View next = f.focusSearch(dir);
-        if (next != null && isInside(next, root)) {
-            next.requestFocus(dir);
-            next.post(new Runnable() { public void run() { scrollIntoView(next); } });
-        }
+        View next = nearest(root, f, dir);
+        if (next != null) select(next);
         return true;
     }
 
@@ -165,8 +297,14 @@ public final class Pad {
     }
 
     static void scrollIntoView(View v) {
-        android.graphics.Rect r = new android.graphics.Rect(0, 0, v.getWidth(), v.getHeight());
+        android.graphics.Rect r = new android.graphics.Rect(-v.getWidth() / 4, -Ui.px(v.getContext(), 24), v.getWidth() + v.getWidth() / 4, v.getHeight() + Ui.px(v.getContext(), 24));
         v.requestRectangleOnScreen(r, false);
+    }
+
+    /** Android focus on the first item (ordinary screens, where Android's own focus handling works). */
+    static void androidFocusFirst(View root) {
+        List<View> l = items(root);
+        for (View v : l) if (v.isFocusable() && v.requestFocusFromTouch()) return;
     }
 
     /**
@@ -180,7 +318,7 @@ public final class Pad {
         boolean up = e.getAction() == KeyEvent.ACTION_UP;
         if (k == KeyEvent.KEYCODE_BUTTON_A) {
             View f = a.getCurrentFocus();
-            if (f == null) { if (!up) focusFirst(a.getWindow().getDecorView()); return true; }
+            if (f == null) { if (!up) androidFocusFirst(a.getWindow().getDecorView()); return true; }
             if (up) f.performClick();
             return true;
         }

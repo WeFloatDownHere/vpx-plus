@@ -152,13 +152,20 @@ public final class Catalog {
                 if (sameMaker || sameYear) best = g;
             }
             if (best == null) return null;
+            // Backglass pictures first: they are always the right way up. Playfield screenshots in the database are
+            // often taken on cabinets (turned or upside down), so they are only used when there is nothing else.
             String url = null;
+            JSONArray bf = best.json.optJSONArray("b2sFiles");
+            if (bf != null) for (int i = 0; i < bf.length() && url == null; i++) {
+                JSONObject f = bf.optJSONObject(i);
+                if (f != null && f.optString("imgUrl", "").length() > 0) url = f.optString("imgUrl");
+            }
+            if (url == null && best.img != null && best.img.length() > 0) url = best.img;
             JSONArray tf = best.json.optJSONArray("tableFiles");
             if (tf != null) for (int i = 0; i < tf.length() && url == null; i++) {
                 JSONObject f = tf.optJSONObject(i);
                 if (f != null && "VPX".equalsIgnoreCase(f.optString("tableFormat")) && f.optString("imgUrl", "").length() > 0) url = f.optString("imgUrl");
             }
-            if (url == null) url = best.img;
             if (url == null || url.length() == 0) return null;
             File cache = new File(c.getCacheDir(), "vps_" + Integer.toHexString(url.hashCode()));
             byte[] data = cache.isFile() ? readAll(new java.io.FileInputStream(cache)) : fetch(url);

@@ -111,13 +111,11 @@ public final class GameOverlay {
             ui.postDelayed(new Runnable() { public void run() { org.vpinball.app.jni.VPlusJNI.EndViewEdit(); } }, 400);
         }
         startPolling();
-        org.vpinball.app.jni.VPlusJNI.SetHideTableDmd(overlayEnabled && !hidden && hideTableDmd());
-        if (!prefs.getBoolean("padLayoutV6", false) && Pad.connected() != null) {
+        if (!prefs.getBoolean("padLayoutV7", false) && hasPad()) {
             // controllers set up by an earlier version get the VPX Plus layout (flippers on L1 / R1) once
-            prefs.edit().putBoolean("padLayoutV6", true).apply();
+            prefs.edit().putBoolean("padLayoutV7", true).apply();
             org.vpinball.app.jni.VPlusJNI.SetControllerLayout(prefs.getBoolean("padTriggerFlippers", false), true);
         }
-        if (firstBoot) holdForSetup = true;
         ui.post(revealCheck);
     }
 
@@ -315,6 +313,8 @@ public final class GameOverlay {
             final boolean first = !gotFrame;
             gotFrame = true;
             ui.post(new Runnable() { public void run() {
+                // our DMD has a picture: hide the table's own copy. Tables whose DMD never reaches us keep theirs.
+                if (first) syncTableDmd();
                 applyLayout();
                 if (first && firstBoot && !setupResetDone) firstBootReset();
                 ui.removeCallbacks(revealCheck);
@@ -349,25 +349,20 @@ public final class GameOverlay {
     };
 
     /**
-     * A brand-new machine boots into "factory settings restored / bookkeeping totals cleared" and can stay there.
-     * Its memory is initialised by then, so one emulation reset brings it straight to the attract mode. The DMD
-     * stays hidden meanwhile, so the player never sees those messages.
+     * A brand-new machine boots into "factory settings restored / bookkeeping totals cleared" and waits there until
+     * a service button acknowledges it. Pressing Cancel (what a player would do) clears it; doing it twice covers
+     * machines that show the two messages one after the other. On an already set-up machine Cancel does nothing.
      */
     private void firstBootReset() {
         setupResetDone = true;
-        holdForSetup = true;
-        ui.postDelayed(new Runnable() { public void run() {
-            if (act.isFinishing()) return;
-            tap(KeyEvent.KEYCODE_F3);
-            ui.postDelayed(new Runnable() { public void run() {
-                holdForSetup = false;
-                ui.post(revealCheck);
-            } }, 4500);
-        } }, 2500);
+        final int[] at = {1800, 3600, 6000};
+        for (int ms : at) ui.postDelayed(new Runnable() { public void run() {
+            if (!act.isFinishing() && sheet == null && serviceBar == null) tap(KeyEvent.KEYCODE_7);
+        } }, ms);
     }
 
     private void onDisconnected() {
-        ui.post(new Runnable() { public void run() { gotFrame = false; dmd.setVisibility(View.GONE); } });
+        ui.post(new Runnable() { public void run() { gotFrame = false; dmd.setVisibility(View.GONE); syncTableDmd(); } });
     }
 
     // ================================================================== layout
@@ -450,13 +445,21 @@ public final class GameOverlay {
         public void run() {
             String now = bounds();
             if (boundsAtStart == null) { boundsAtStart = now; return; }
-            if (now.equals(boundsAtStart) || resizeAsked || resizeDeclined) return;
+            if (now.equals(boundsAtStart)) return;
             if (SystemClock.uptimeMillis() - startedAt < 4000) { boundsAtStart = now; return; } // still starting up
-            resizeAsked = true;
             boundsAtStart = now;
-            applyLayout(); // the engine follows the new size by itself; just keep the DMD on screen
+            // the screen changed shape (folded / unfolded, split screen): have the game lay the table out again
+            // for the new shape, twice in case Android hands over the new size a little late
+            resyncEngine();
+            ui.postDelayed(new Runnable() { public void run() { resyncEngine(); applyLayout(); } }, 900);
+            applyLayout();
         }
     };
+
+    private void resyncEngine() {
+        View root = act.getWindow().getDecorView();
+        try { org.vpinball.app.jni.VPlusJNI.Resync(root.getWidth(), root.getHeight()); } catch (Throwable ignored) {}
+    }
 
     private void scheduleResizeCheck() {
         ui.removeCallbacks(resizeCheck);
@@ -561,6 +564,7 @@ public final class GameOverlay {
     }
 
     private void showSheet(View card) {
+        controllerDiagram = null;
         pauseGame(true);
         if (sheet != null) layer.removeView(sheet);
         menuPill.animate().alpha(0.95f).setDuration(150).start();
@@ -576,7 +580,7 @@ public final class GameOverlay {
         layer.addView(sheet, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         fitMenu();
         Pad.prepare(card);
-        if (Pad.connected() != null) card.post(new Runnable() { public void run() { Pad.focusFirst(menuBodyHolder != null ? menuBodyHolder : sheet); } });
+        if (hasPad()) card.post(new Runnable() { public void run() { Pad.focusFirst(menuBodyHolder != null ? menuBodyHolder : sheet); } });
     }
 
     /** Sizes the open card: fixed height for menu tabs (so tabs never move); the View tab stays short and see-through. */
@@ -608,6 +612,7 @@ public final class GameOverlay {
     private void closeSheet() {
         if (sheet == null) return;
         if (capturing) cancelCapture();
+        controllerDiagram = null;
         layer.removeView(sheet);
         sheet = null;
         menuCard = null;
@@ -697,11 +702,27 @@ public final class GameOverlay {
         menuScroll = sv;
         menuBodyHolder.addView(sv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         if (menuCard != null) Pad.prepare(menuCard);
-        if (Pad.connected() != null) body.post(new Runnable() { public void run() { Pad.focusFirst(menuBodyHolder); } });
+        if (!keepPlace && hasPad()) body.post(new Runnable() { public void run() { Pad.focusFirst(menuBodyHolder); } });
     }
 
-    /** Re-renders the current tab (after a change that alters what is shown). */
-    private void refreshTab() { if (sheet != null && menuCard != null) { fillMenuBody(); fitMenu(); } else openMenu(menuTab); }
+    private boolean keepPlace;
+    private int chipScrollX;
+
+    /** Re-renders the current tab after a change, keeping the scroll position and the controller selection. */
+    private void refreshTab() {
+        if (sheet == null || menuCard == null) { openMenu(menuTab); return; }
+        final int sy = menuScroll != null ? menuScroll.getScrollY() : 0;
+        final int selIdx = Pad.selectedIndex(menuBodyHolder);
+        keepPlace = true;
+        fillMenuBody();
+        fitMenu();
+        keepPlace = false;
+        final ScrollView sv = menuScroll;
+        sv.post(new Runnable() { public void run() {
+            sv.scrollTo(0, sy);
+            if (selIdx >= 0) Pad.selectIndex(menuBodyHolder, selIdx);
+        } });
+    }
 
     private void buildGameTab(LinearLayout b) {
         LinearLayout row = new LinearLayout(act);
@@ -780,6 +801,12 @@ public final class GameOverlay {
         for (String[] p : DmdColors.PRESETS) chips.addView(colourChip(p[1], Color.parseColor(p[2]), ("preset:" + p[0]).equals(ov), "preset:" + p[0]));
         hs.addView(chips);
         b.addView(hs);
+        // keep the strip where the player left it when a color is picked (the tab is rebuilt)
+        final HorizontalScrollView fhs = hs;
+        hs.post(new Runnable() { public void run() { fhs.scrollTo(chipScrollX, 0); } });
+        hs.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+            public void onScrollChange(View v, int x, int y, int ox, int oy) { chipScrollX = x; }
+        });
 
         section(b, "Look");
         LinearLayout seg = new LinearLayout(act);
@@ -831,29 +858,28 @@ public final class GameOverlay {
                 prefs.edit().putBoolean("ovHidden:" + table, hidden).apply();
                 dmd.setVisibility(!hidden && gotFrame && revealed ? View.VISIBLE : View.GONE);
                 if (!hidden) ui.post(revealCheck);
-                org.vpinball.app.jni.VPlusJNI.SetHideTableDmd(!hidden && hideTableDmd());
+                syncTableDmd();
             }
         }));
         b.addView(Ui.toggleRow(act, "Lock in place", "Touches on the DMD go to the game instead", locked, new Ui.ToggleListener() {
             public void set(boolean on) { locked = on; prefs.edit().putBoolean("dmdLocked", on).apply(); }
-        }));
-        b.addView(Ui.toggleRow(act, "Hide the table's own DMD", "Avoids seeing the score display twice", hideTableDmd(), new Ui.ToggleListener() {
-            public void set(boolean on) {
-                prefs.edit().putBoolean("hideTableDmd", on).apply();
-                org.vpinball.app.jni.VPlusJNI.SetHideTableDmd(on && !hidden);
-            }
         }));
         b.addView(line("Show me how to move and resize it", null, new Runnable() { public void run() { closeSheet(); showTutorial(); } }));
     }
 
     /** A slider that changes the DMD while it moves; the spot is saved when it is let go. */
     private View liveSlider(String title, int value, final int min, int max, final DmdPanel.IntPick live) {
+        return liveRow(title, value, min, max, "%", live, new Runnable() { public void run() { saveLayout(false); } });
+    }
+
+    /** A slider that acts while it moves; 'done' (may be null) runs when it is let go. */
+    private View liveRow(String title, int value, final int min, int max, final String unit, final DmdPanel.IntPick live, final Runnable done) {
         LinearLayout row = new LinearLayout(act);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(0, px(6), 0, px(4));
         LinearLayout top = new LinearLayout(act);
         top.addView(Ui.text(act, title, 15, Ui.INK, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        final TextView val = Ui.text(act, value + "%", 14, Ui.ACCENT, true);
+        final TextView val = Ui.text(act, value + unit, 14, Ui.ACCENT, true);
         top.addView(val);
         row.addView(top);
         final android.widget.SeekBar sb = new android.widget.SeekBar(act);
@@ -864,18 +890,20 @@ public final class GameOverlay {
         sb.setContentDescription(title);
         sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(android.widget.SeekBar s, int p, boolean user) {
-                val.setText((p + min) + "%");
+                val.setText((p + min) + unit);
                 live.pick(p + min);
-                if (!user) saveLayout(false); // moved with a controller
             }
             public void onStartTrackingTouch(android.widget.SeekBar s) {}
-            public void onStopTrackingTouch(android.widget.SeekBar s) { saveLayout(false); }
+            public void onStopTrackingTouch(android.widget.SeekBar s) { if (done != null) done.run(); }
         });
         row.addView(sb, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(44)));
         return row;
     }
 
-    boolean hideTableDmd() { return prefs.getBoolean("hideTableDmd", true); }
+    /** The table's own DMD is hidden exactly while ours is showing its picture. */
+    private void syncTableDmd() {
+        try { org.vpinball.app.jni.VPlusJNI.SetHideTableDmd(overlayEnabled && !hidden && gotFrame); } catch (Throwable ignored) {}
+    }
 
     private void moveToSpot(int k) {
         FrameLayout.LayoutParams l = (FrameLayout.LayoutParams) dmd.getLayoutParams();
@@ -897,9 +925,9 @@ public final class GameOverlay {
         }));
 
         section(b, "Controller");
-        final InputDevice pad = Pad.connected();
-        b.addView(Ui.text(act, pad == null ? "No controller connected. Connect one by Bluetooth or USB at any time." : "Connected: " + pad.getName(), 13, Ui.MUTE, false));
-        b.addView(line("Show the button map", "Which button does what", new Runnable() { public void run() { closeSheet(); showControllerCard(pad == null ? "Controller" : pad.getName(), false); } }));
+        final String padNow = padName();
+        b.addView(Ui.text(act, padNow == null ? "No controller connected. Connect one by Bluetooth or USB at any time." : "Connected: " + padNow, 13, Ui.MUTE, false));
+        b.addView(line("Show the button map", "Which button does what, and lights up what you press", new Runnable() { public void run() { closeSheet(); showControllerCard(padNow == null ? "Controller" : padNow, false); } }));
         b.addView(Ui.divider(act));
         b.addView(line("Change buttons", "Pick any button for any action", new Runnable() { public void run() { settingsPage = "controls"; refreshTab(); } }));
 
@@ -979,9 +1007,14 @@ public final class GameOverlay {
 
     private static final float VPU_PER_CM = 50f / 2.54f;
 
-    private boolean lockScale = true;
 
-    /** Point of view, the same settings as the engine's own view page, applied live. */
+    private boolean viewMore;
+
+    /**
+     * Point of view, applied live. Classic and Camera each remember their own settings (switching style never
+     * carries one style's numbers into the other, which made the table look wrong). The main controls are few and
+     * plainly named; every engine setting is still there under "Fine-tune".
+     */
     private void buildViewTab(LinearLayout b) {
         if (!tableReady) { b.addView(Ui.text(act, "Available once the table has loaded.", 14, Ui.MUTE, false)); return; }
         final float[] v = new float[13];
@@ -997,43 +1030,50 @@ public final class GameOverlay {
         }
         viewNow = v;
         final int mode = Math.round(v[0]);
+
         LinearLayout seg = new LinearLayout(act);
-        String[] modes = {"Classic", "Camera", "Window"};
-        for (int i = 0; i < 3; i++) {
+        String[] modes = mode == 2 ? new String[]{"Classic", "Camera", "Window"} : new String[]{"Classic", "Camera"};
+        for (int i = 0; i < modes.length; i++) {
             final int k = i;
-            seg.addView(smallButton(modes[i], mode == i, new Runnable() { public void run() { setView(0, k); refreshTab(); } }), new LinearLayout.LayoutParams(0, px(44), 1));
-            if (i < 2) seg.addView(gap());
+            seg.addView(smallButton(modes[i], mode == i, new Runnable() { public void run() { switchViewMode(k); refreshTab(); } }), new LinearLayout.LayoutParams(0, px(44), 1));
+            if (i < modes.length - 1) seg.addView(gap());
         }
         b.addView(seg, Ui.fullWidth(act, 4));
-        b.addView(Ui.text(act, mode == 0 ? "Classic: the original look of most tables." : mode == 1 ? "Camera: a real camera looking at the table." : "Window: for cabinets, where the screen is a window onto the table.", 12, Ui.FAINT, false));
+        b.addView(Ui.text(act, mode == 0 ? "Classic: the table's original look, as its author set it up."
+                : mode == 1 ? "Camera: a real camera looking at the table. Natural perspective."
+                : "Window: for cabinets only. Pick Classic or Camera on a phone.", 12, Ui.FAINT, false));
+
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
-        if (mode == 2) {
-            card.addView(Ui.text(act, "Window mode needs your screen's real size and position, which only matter in a cabinet. Use Classic or Camera on a phone.", 13, Ui.MUTE, false), Ui.fullWidth(act, 8));
-        } else {
-            viewSlider(card, mode == 0 ? "Inclination" : "Look at", 1, 0, 100, 0.5f, mode == 0 ? "°" : "%", 1);
-            viewSlider(card, "Field of view", 2, 25, 90, 0.5f, "°", 1);
-            if (mode == 0) viewSlider(card, "Layback", 3, -90, 90, 0.5f, "°", 1);
-            card.addView(Ui.toggleRow(act, "Scale the table evenly", "Width, length and height together", lockScale, new Ui.ToggleListener() {
-                public void set(boolean on) { lockScale = on; refreshTab(); }
-            }));
-            if (lockScale) {
-                viewSlider(card, "Table size", 4, 0.5f, 1.5f, 0.005f, "%", 100);
-            } else {
-                viewSlider(card, "Table width", 4, 0.5f, 1.5f, 0.005f, "%", 100);
-                viewSlider(card, "Table length", 5, 0.5f, 1.5f, 0.005f, "%", 100);
-                viewSlider(card, "Table height", 6, 0.5f, 1.5f, 0.005f, "%", 100);
-            }
-            viewSlider(card, "Camera left / right", 7, -30 * VPU_PER_CM, 30 * VPU_PER_CM, 0.5f * VPU_PER_CM, " cm", 1 / VPU_PER_CM);
-            viewSlider(card, "Camera distance", 8, -100 * VPU_PER_CM, 100 * VPU_PER_CM, 0.5f * VPU_PER_CM, " cm", 1 / VPU_PER_CM);
-            viewSlider(card, "Camera height", 9, -100 * VPU_PER_CM, 100 * VPU_PER_CM, 0.5f * VPU_PER_CM, " cm", 1 / VPU_PER_CM);
-            if (mode == 1) {
-                viewSlider(card, "Shift left / right", 10, -30, 30, 0.25f, " cm", 1);
-                viewSlider(card, "Shift up / down", 11, -20, 50, 0.25f, " cm", 1);
+        if (mode == 0) {
+            viewSlider(card, "Tilt", 1, 0, 100, 0.5f, "°", 1);
+            viewSlider(card, "Zoom (field of view)", 2, 25, 90, 0.5f, "°", 1);
+            viewSlider(card, "Table size", 4, 0.5f, 1.5f, 0.005f, "%", 100);
+            viewSlider(card, "Move up / down", 8, -60 * VPU_PER_CM, 60 * VPU_PER_CM, 0.5f * VPU_PER_CM, " cm", 1 / VPU_PER_CM);
+            viewSlider(card, "Distance", 9, -100 * VPU_PER_CM, 100 * VPU_PER_CM, 0.5f * VPU_PER_CM, " cm", 1 / VPU_PER_CM);
+        } else if (mode == 1) {
+            viewSlider(card, "Look at (along the table)", 1, 0, 100, 0.5f, "%", 1);
+            viewSlider(card, "Zoom (field of view)", 2, 25, 90, 0.5f, "°", 1);
+            viewSlider(card, "Camera height", 9, 10 * VPU_PER_CM, 100 * VPU_PER_CM, 0.5f * VPU_PER_CM, " cm", 1 / VPU_PER_CM);
+            viewSlider(card, "Camera distance", 8, -30 * VPU_PER_CM, 100 * VPU_PER_CM, 0.5f * VPU_PER_CM, " cm", 1 / VPU_PER_CM);
+            viewSlider(card, "Table size", 4, 0.5f, 1.5f, 0.005f, "%", 100);
+        }
+        if (mode != 2) {
+            card.addView(line(viewMore ? "Fine-tune ▴" : "Fine-tune ▾", "Every other setting of this view", new Runnable() { public void run() { viewMore = !viewMore; refreshTab(); } }));
+            if (viewMore) {
+                if (mode == 0) viewSlider(card, "Layback (lean)", 3, -90, 90, 0.5f, "°", 1);
+                viewSlider(card, "Table width", 4, 0.5f, 1.5f, 0.005f, "%", 100, false);
+                viewSlider(card, "Table length", 5, 0.5f, 1.5f, 0.005f, "%", 100, false);
+                viewSlider(card, "Table height", 6, 0.5f, 1.5f, 0.005f, "%", 100, false);
+                viewSlider(card, mode == 0 ? "Move left / right" : "Camera left / right", 7, -30 * VPU_PER_CM, 30 * VPU_PER_CM, 0.5f * VPU_PER_CM, " cm", 1 / VPU_PER_CM);
+                if (mode == 1) {
+                    viewSlider(card, "Lens shift left / right", 10, -30, 30, 0.25f, " cm", 1);
+                    viewSlider(card, "Lens shift up / down", 11, -20, 50, 0.25f, " cm", 1);
+                }
             }
         }
         b.addView(card);
-        section(b, "Rotate");
+        section(b, "Rotate the screen");
         LinearLayout rot = new LinearLayout(act);
         int[] angles = {0, 90, 180, 270};
         for (int i = 0; i < 4; i++) {
@@ -1042,12 +1082,43 @@ public final class GameOverlay {
             if (i < 3) rot.addView(gap());
         }
         b.addView(rot);
-        b.addView(bigButton("Restore default view", false, new Runnable() { public void run() {
-            if (viewOriginal != null) for (int i = 0; i < 13; i++) setView(i, viewOriginal[i]);
-            prefs.edit().remove("view:" + table).apply();
-            viewNow = null;
+        b.addView(bigButton(mode == 0 ? "Restore the table's view" : "Restore the default camera", false, new Runnable() { public void run() {
+            float[] d = viewDefaults(mode);
+            prefs.edit().remove(modeKey(mode)).apply();
+            applyView(d);
             refreshTab();
         } }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(52)) {{ topMargin = px(14); }});
+    }
+
+    private String modeKey(int mode) { return "viewMode:" + table + ":" + mode; }
+
+    /** Where a style starts: the table's own view when it was made in that style, else the engine's default. */
+    private float[] viewDefaults(int mode) {
+        if (viewOriginal != null && Math.round(viewOriginal[0]) == mode) return viewOriginal.clone();
+        float[] d = new float[13];
+        if (mode == 1 && org.vpinball.app.jni.VPlusJNI.GetDefaultCamera(d)) return d;
+        if (viewOriginal != null) { d = viewOriginal.clone(); d[0] = mode; return d; }
+        d = viewNow != null ? viewNow.clone() : new float[13];
+        d[0] = mode;
+        return d;
+    }
+
+    /** Changes style, keeping each style's own settings. */
+    private void switchViewMode(int to) {
+        float[] cur = new float[13];
+        if (!org.vpinball.app.jni.VPlusJNI.GetView(cur)) return;
+        int from = Math.round(cur[0]);
+        if (from == to) return;
+        prefs.edit().putString(modeKey(from), join(cur)).apply();
+        float[] target = parse(prefs.getString(modeKey(to), ""));
+        if (target == null) target = viewDefaults(to);
+        target[0] = to;
+        target[12] = cur[12]; // the screen rotation is not part of a style
+        applyView(target);
+    }
+
+    private void applyView(float[] t) {
+        for (int i = 0; i < 13; i++) setView(i, t[i]);
     }
 
     /** The view as the table started (before saved changes), captured at load. */
@@ -1073,6 +1144,10 @@ public final class GameOverlay {
 
     /** A live slider: moving it changes the table immediately. shownScale converts the engine value for display. */
     private void viewSlider(LinearLayout parent, String title, final int field, final float min, final float max, final float step, final String unit, final float shownScale) {
+        viewSlider(parent, title, field, min, max, step, unit, shownScale, true);
+    }
+
+    private void viewSlider(LinearLayout parent, String title, final int field, final float min, final float max, final float step, final String unit, final float shownScale, final boolean even) {
         float cur = Math.max(min, Math.min(max, viewNow[field]));
         LinearLayout row = new LinearLayout(act);
         row.setOrientation(LinearLayout.VERTICAL);
@@ -1094,7 +1169,7 @@ public final class GameOverlay {
                 float nv = min + p * step;
                 if (viewNow != null && Math.abs(viewNow[field] - nv) < step * 0.5f) return;
                 val.setText(fmtView(nv * shownScale, unit));
-                setViewScaled(field, nv);
+                if (even) setViewScaled(field, nv); else setView(field, nv);
             }
             public void onStartTrackingTouch(android.widget.SeekBar s) {}
             public void onStopTrackingTouch(android.widget.SeekBar s) {}
@@ -1115,7 +1190,7 @@ public final class GameOverlay {
 
     /** Like setView, but "Table size" moves width, length and height together. */
     private void setViewScaled(int field, float value) {
-        if (lockScale && field == 4 && viewNow != null) {
+        if (field == 4 && viewNow != null) {
             float d = value - viewNow[4];
             setView(5, clampf(viewNow[5] + d, 0.5f, 1.5f));
             setView(6, clampf(viewNow[6] + d, 0.5f, 1.5f));
@@ -1266,18 +1341,48 @@ public final class GameOverlay {
 
     // ================================================================== controller: welcome card
     /** Shown when a controller is first used: a picture of it with what each button does. */
+    private PadDiagram controllerDiagram;
+
+    private String cachedPadName;
+    private long padNameAt;
+
+    /**
+     * The connected controller's name, or null. Android is asked first; the game engine (which reads controllers
+     * itself) is asked too, so a controller is never reported missing while it is working in the game.
+     */
+    String padName() {
+        InputDevice d = Pad.connected();
+        if (d != null) return d.getName();
+        long now = SystemClock.uptimeMillis();
+        if (now - padNameAt > 1500) {
+            padNameAt = now;
+            cachedPadName = null;
+            if (tableReady) {
+                try {
+                    String[] n = org.vpinball.app.jni.VPlusJNI.Controllers();
+                    if (n != null && n.length > 0) cachedPadName = n[0];
+                } catch (Throwable ignored) {}
+            }
+        }
+        return cachedPadName;
+    }
+
+    boolean hasPad() { return padName() != null; }
+
     void showControllerCard(final String name, final boolean firstTime) {
         InputDevice dev = Pad.connected();
-        final int kind = Pad.kindOf(dev);
+        final int kind = dev != null ? Pad.kindOf(dev) : Pad.kindOfName(padName());
         final boolean trig = prefs.getBoolean("padTriggerFlippers", false);
         final Ui.MaxHeight c = card();
         c.setTag("controller");
         c.addView(Ui.text(act, firstTime ? "Controller ready" : "Controller buttons", 20, Ui.INK, true));
-        c.addView(Ui.text(act, (dev != null ? dev.getName() : name) + (firstTime ? " is set up for pinball." : ""), 13, Ui.MUTE, false));
+        String shown = dev != null ? dev.getName() : padName() != null ? padName() : name;
+        c.addView(Ui.text(act, shown + (firstTime ? " is set up for pinball. " : ". ") + "Press any button to see what it does; OPTIONS closes this.", 13, Ui.MUTE, false));
         ScrollView sv = new ScrollView(act);
         LinearLayout inner = new LinearLayout(act);
         inner.setOrientation(LinearLayout.VERTICAL);
-        inner.addView(new PadDiagram(act, kind, trig), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final PadDiagram diagram = new PadDiagram(act, kind, trig);
+        inner.addView(diagram, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         sv.addView(inner);
         c.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         LinearLayout row = new LinearLayout(act);
@@ -1287,10 +1392,11 @@ public final class GameOverlay {
         c.addView(row, Ui.fullWidth(act, 10));
         menuCard = null;
         showSheet(c);
-        c.post(new Runnable() { public void run() { Pad.focusFirst(c.getChildAt(c.getChildCount() - 1)); } });
+        controllerDiagram = diagram; // set after showSheet (which clears it)
     }
 
     private void closeSheetKeepPause() {
+        controllerDiagram = null;
         if (sheet == null) return;
         layer.removeView(sheet);
         sheet = null;
@@ -1320,7 +1426,7 @@ public final class GameOverlay {
         layer.addView(sheet, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         pauseGame(true);
         Pad.prepare(ok);
-        if (Pad.connected() != null) ok.requestFocus();
+        if (hasPad()) Pad.select(ok);
         t.start();
     }
 
@@ -1343,7 +1449,7 @@ public final class GameOverlay {
 
         @Override protected void onDraw(Canvas cv) {
             float d = getResources().getDisplayMetrics().density;
-            long t = (SystemClock.uptimeMillis() - start) % 9000;
+            long t = (SystemClock.uptimeMillis() - start) % 13000;
             // dim all but the DMD and the Menu button
             p.setColor(0xB0000000);
             cv.drawRect(0, 0, getWidth(), dmdRect.top, p);
@@ -1384,11 +1490,13 @@ public final class GameOverlay {
             cv.drawCircle(fx, fy, 26 * d, p);
             p.setColor(0xEEFFFFFF);
             cv.drawCircle(fx, fy, 14 * d, p);
-            // caption below the DMD (or above if no room)
+            // caption below the DMD (or above if no room); for the Menu step, right under the Menu button
             float ty = dmdRect.bottom + 40 * d;
             if (ty > getHeight() - 120 * d) ty = dmdRect.top - 20 * d;
+            float ax = cx;
+            if (t >= 7000) { ty = my + mh + 44 * d; ax = mx + mw / 2; }
             tp.setTextAlign(Paint.Align.CENTER);
-            float tx = Math.max(tp.measureText(msg) / 2 + 12 * d, Math.min(getWidth() - tp.measureText(msg) / 2 - 12 * d, cx));
+            float tx = Math.max(tp.measureText(msg) / 2 + 12 * d, Math.min(getWidth() - tp.measureText(msg) / 2 - 12 * d, ax));
             cv.drawText(msg, tx, ty, tp);
             postInvalidateOnAnimation();
         }
@@ -1400,7 +1508,7 @@ public final class GameOverlay {
 
     /** The engine asked to explain the touch controls: wait until the DMD guide (if any) is done, then ask. */
     void requestTouchHint() {
-        if (Pad.connected() != null || prefs.getBoolean("touchChoiceMade", false)) return;
+        if (hasPad() || prefs.getBoolean("touchChoiceMade", false)) return;
         touchHintPending = true;
         if (revealed && sheet == null) runPendingTouchHint();
         else if (!gotFrame) ui.postDelayed(new Runnable() { public void run() { if (!gotFrame && sheet == null) runPendingTouchHint(); } }, 4000);
@@ -1479,12 +1587,29 @@ public final class GameOverlay {
     public boolean onPadKey(KeyEvent e) {
         int k = e.getKeyCode();
         if (capturing) return false; // the engine is listening for a button
+        if (controllerDiagram != null) {
+            // the button map lights up whatever is pressed; Options or Share (released) closes it
+            controllerDiagram.onKey(e);
+            if ((k == KeyEvent.KEYCODE_BUTTON_START || k == KeyEvent.KEYCODE_BUTTON_SELECT) && e.getAction() == KeyEvent.ACTION_UP) closeSheet();
+            return true;
+        }
         if (k == KeyEvent.KEYCODE_BUTTON_START || k == KeyEvent.KEYCODE_BUTTON_SELECT || k == KeyEvent.KEYCODE_MENU) {
-            if (e.getAction() == KeyEvent.ACTION_UP) { if (sheet != null) closeSheet(); else openMenu(TAB_GAME); }
+            if (e.getAction() == KeyEvent.ACTION_UP) {
+                if (sheet != null) closeSheet();
+                else if (serviceBar != null) closeService();
+                else openMenu(TAB_GAME);
+            }
             return true;
         }
         if (touchCard != null) return Pad.navigate(touchCard, e, null, null, null);
-        if (sheet == null) { serviceDpad(e); return false; }
+        if (sheet == null) {
+            if (isDpad(k)) {
+                if (e.getRepeatCount() == 0) dpad(k, e.getAction() == KeyEvent.ACTION_DOWN);
+                return true;
+            }
+            if (serviceBar != null && k == KeyEvent.KEYCODE_BUTTON_B) { if (e.getAction() == KeyEvent.ACTION_UP) closeService(); return true; }
+            return false;
+        }
         Runnable back = new Runnable() { public void run() {
             if (menuTab == TAB_ALL && "controls".equals(settingsPage)) { settingsPage = ""; refreshTab(); }
             else closeSheet();
@@ -1520,45 +1645,53 @@ public final class GameOverlay {
         return "No DMD from this table yet. It appears once the game shows something on its display. Tables with only segment or reel displays have no DMD to move.";
     }
 
-    // ================================================================== service (coin door) bar
-    private TextView doorBadge;
+    // ================================================================== service menu, coin door and volume
+    //
+    // The machine's own Down / Up buttons do two jobs on a real machine (volume outside the menu, moving inside it),
+    // which is confusing on a phone. So VPX Plus splits them:
+    //  - volume is the app's own sound level (works on every table, no machine buttons involved): D-pad up / down
+    //    while playing, or the sliders in the menu;
+    //  - the service panel goes straight into the machine's menu (opening the coin door itself where the machine
+    //    has one), so there Down / Up only ever move through the menu. Leaving the panel backs out of the menu and
+    //    closes the door again.
 
-    /** Opens or closes the coin door and keeps every indicator in step. */
+    private static final int SVC_CANCEL = KeyEvent.KEYCODE_7, SVC_DOWN = KeyEvent.KEYCODE_8, SVC_UP = KeyEvent.KEYCODE_9, SVC_ENTER = KeyEvent.KEYCODE_0;
+
+    /** Opens or closes the coin door (a switch on the machine). */
     private void setDoor(boolean open) {
         if (open == doorOpen) return;
         tap(Service.DOOR);
         doorOpen = open;
-        updateDoorViews();
+        if (doorChip != null) doorChip.setText(doorOpen ? "Coin door: open" : "Coin door: closed");
     }
 
-    private void updateDoorViews() {
-        if (doorOpen && doorBadge == null) {
-            doorBadge = Ui.text(act, "COIN DOOR OPEN", 12, Ui.ACCENT_INK, true);
-            doorBadge.setGravity(Gravity.CENTER);
-            doorBadge.setPadding(px(12), 0, px(12), 0);
-            doorBadge.setBackground(Ui.round(Ui.CHANGED, Ui.CHANGED, px(14), 0));
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(28), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            lp.topMargin = px(16);
-            layer.addView(doorBadge, lp);
-        } else if (!doorOpen && doorBadge != null) {
-            layer.removeView(doorBadge);
-            doorBadge = null;
-        }
-        if (doorButton != null) {
-            doorButton.setText(doorOpen ? "Coin door is OPEN · tap to close" : "Coin door is closed · tap to open");
-            doorButton.setTextColor(doorOpen ? 0xFF1A1302 : Ui.INK);
-            doorButton.setBackground(Ui.round(doorOpen ? Ui.CHANGED : Ui.SURFACE2, doorOpen ? Ui.CHANGED : Ui.EDGE, px(14), px(1)));
-        }
-    }
-
-    private TextView doorButton;
+    private TextView doorChip;
+    private final View[] svcButtons = new View[4];
 
     /**
-     * The machine's own operator menu. Every machine gets the same four buttons (Cancel, Down, Up, Enter) on the
-     * service keys its scripts expect; the real button's name is shown small underneath.
+     * Presses or releases one of the four service buttons. The first press opens the coin door if the machine needs
+     * it (with a short wait so the machine notices), so a button never does something else because the door was shut.
      */
+    private void serviceKey(final int key, final boolean down) {
+        boolean needDoor = Service.panel(system).door && !doorOpen;
+        if (needDoor && down) {
+            setDoor(true);
+            ui.postDelayed(new Runnable() { public void run() { sendKey(key, true); } }, 350);
+            return;
+        }
+        if (!down && needDoor) return;
+        if (down) sendKey(key, true);
+        else ui.postDelayed(new Runnable() { public void run() { sendKey(key, false); } }, 0);
+    }
+
+    private void serviceTap(final int key) {
+        serviceKey(key, true);
+        ui.postDelayed(new Runnable() { public void run() { sendKey(key, false); } }, Service.panel(system).door && !doorOpen ? 450 : 90);
+    }
+
+    /** The machine's own operator menu: opens straight into it, with the same four buttons on every machine. */
     private void openService() {
-        closeService();
+        if (serviceBar != null) return;
         final Service.Panel sp = Service.panel(system);
         LinearLayout bar = new LinearLayout(act);
         bar.setOrientation(LinearLayout.VERTICAL);
@@ -1573,36 +1706,38 @@ public final class GameOverlay {
         titles.addView(Ui.text(act, "Service menu", 17, Ui.INK, true));
         titles.addView(Ui.text(act, sp.title + (rom.length() > 0 ? " · " + rom : ""), 12, Ui.MUTE, false));
         head.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView x = Ui.text(act, "✕", 20, Ui.MUTE, true);
+        TextView x = Ui.text(act, "Done", 15, Ui.ACCENT_INK, true);
         x.setGravity(Gravity.CENTER);
-        x.setMinWidth(px(44)); x.setMinHeight(px(44));
-        x.setContentDescription("Close service menu");
+        x.setPadding(px(16), 0, px(16), 0);
+        x.setMinHeight(px(40));
+        x.setBackground(Ui.round(Ui.ACCENT, Ui.ACCENT, px(14), 0));
+        x.setContentDescription("Leave the service menu");
         x.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { closeService(); } });
         head.addView(x);
         bar.addView(head);
 
-        doorButton = Ui.text(act, "", 15, Ui.INK, true);
-        doorButton.setGravity(Gravity.CENTER);
-        doorButton.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { setDoor(!doorOpen); } });
-        bar.addView(doorButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(48)) {{ topMargin = px(10); }});
-        updateDoorViews();
-
         String[] fn = {"Cancel", "Down", "Up", "Enter"};
-        int[] keys = {KeyEvent.KEYCODE_7, KeyEvent.KEYCODE_8, KeyEvent.KEYCODE_9, KeyEvent.KEYCODE_0};
+        int[] keys = {SVC_CANCEL, SVC_DOWN, SVC_UP, SVC_ENTER};
         LinearLayout pad = new LinearLayout(act);
         for (int i = 0; i < 4; i++) {
             if (i > 0) pad.addView(gap());
             String real = i < sp.buttons.length ? sp.buttons[i].label : null;
-            pad.addView(holdButton(new Service.Button(fn[i], keys[i]), real), new LinearLayout.LayoutParams(0, px(66), 1));
+            svcButtons[i] = holdButton(new Service.Button(fn[i], keys[i]), real);
+            pad.addView(svcButtons[i], new LinearLayout.LayoutParams(0, px(66), 1));
         }
         bar.addView(pad, Ui.fullWidth(act, 10));
+        bar.addView(Ui.text(act, "Up and Down move through the machine's menu, Enter chooses, Cancel goes back. Controller: the D-pad does the same (left Cancel, right Enter). Done backs out and returns to the game.", 12, Ui.MUTE, false), Ui.fullWidth(act, 8));
+
+        bar.addView(volumeRow(0, "Game volume"), Ui.fullWidth(act, 4));
 
         Ui.Flow more = new Ui.Flow(act);
         for (Service.Button e : sp.extras) more.addView(holdButton(e, null));
         for (int i = 0; i < Service.COINS.length; i++) more.addView(holdButton(new Service.Button("Coin " + (i + 1), Service.COINS[i]), null));
-        bar.addView(more, Ui.fullWidth(act, 10));
-        bar.addView(Ui.text(act, (sp.door ? "Open the coin door, then press Enter. " : "Press Enter to start. ")
-                + "Up and Down move, Enter chooses, Cancel goes back. Controller: D-pad right = Enter (opens the door first), left = Cancel, up / down = Up / Down.", 12, Ui.MUTE, false), Ui.fullWidth(act, 10));
+        if (sp.door) {
+            doorChip = Ui.chip(act, doorOpen ? "Coin door: open" : "Coin door: closed", false, new Runnable() { public void run() { setDoor(!doorOpen); } });
+            more.addView(doorChip);
+        }
+        bar.addView(more, Ui.fullWidth(act, 6));
 
         int w = Math.min(px(560), layer.getWidth() - px(16));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -1610,40 +1745,129 @@ public final class GameOverlay {
         serviceBar = bar;
         layer.addView(bar, lp);
         Pad.prepare(bar);
+        if (hasPad()) bar.post(new Runnable() { public void run() { Pad.select(svcButtons[3]); } });
+        // straight into the machine's menu
+        ui.postDelayed(new Runnable() { public void run() { if (serviceBar != null) serviceTap(SVC_ENTER); } }, 150);
     }
 
+    /** Leaves the panel: backs out of the machine's menu, then closes the coin door. */
     private void closeService() {
         if (serviceBar == null) return;
         layer.removeView(serviceBar);
         serviceBar = null;
-        doorButton = null;
-        setDoor(false); // never leave the door open: many machines cut flipper power while it is
+        doorChip = null;
+        for (int i = 0; i < 4; i++) svcButtons[i] = null;
+        for (int i = 0; i < 6; i++) ui.postDelayed(new Runnable() { public void run() { if (serviceBar == null) tap(SVC_CANCEL); } }, 120 + i * 260);
+        ui.postDelayed(new Runnable() { public void run() { if (serviceBar == null) setDoor(false); } }, 120 + 6 * 260 + 200);
     }
 
-    /**
-     * Controller D-pad while playing: left Cancel, up/down Up/Down (volume on most machines), right Enter. The engine
-     * sends those keys itself; when the door is closed, right first opens it so Enter reaches the operator menu.
-     */
-    private boolean hatRight;
-
-    private void serviceDpad(KeyEvent e) {
-        if (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT && e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) dpadRight();
+    // ------------------------------------------------------------------ volume
+    private int volumeNow(int which) {
+        int v = -1;
+        try { v = org.vpinball.app.jni.VPlusJNI.GetVolume(which); } catch (Throwable ignored) {}
+        if (v < 0) v = Engine.getInt("Player", which == 0 ? "MusicVolume" : "SoundVolume", 100);
+        return v;
     }
 
-    /** Joystick motion (the PlayStation D-pad arrives this way). Returns true when a menu used it. */
+    private void setVolume(int which, int v) {
+        v = Math.max(0, Math.min(100, v));
+        try { org.vpinball.app.jni.VPlusJNI.SetVolume(which, v); } catch (Throwable ignored) {}
+    }
+
+    /** A live volume slider. which: 0 game (ROM, music and backglass), 1 table (mechanical sounds). */
+    private View volumeRow(final int which, String title) {
+        return liveRow(title, volumeNow(which), 0, 100, "%", new DmdPanel.IntPick() { public void pick(int v) { setVolume(which, v); } }, null);
+    }
+
+    private TextView volumePill;
+    private final Runnable hideVolumePill = new Runnable() { public void run() {
+        if (volumePill != null) volumePill.animate().alpha(0f).setDuration(250).start();
+    } };
+
+    /** D-pad up / down while playing: game volume in steps of 5, shown in a small bar at the top. */
+    private void stepVolume(int sign) {
+        int v = volumeNow(0);
+        v = Math.max(0, Math.min(100, (v + 2) / 5 * 5 + sign * 5));
+        setVolume(0, v);
+        if (volumePill == null) {
+            volumePill = Ui.text(act, "", 14, Ui.INK, true);
+            volumePill.setGravity(Gravity.CENTER);
+            volumePill.setPadding(px(16), 0, px(16), 0);
+            volumePill.setBackground(Ui.round(Ui.withAlpha(Ui.SURFACE, 92), Ui.EDGE, px(16), px(1)));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(36), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = px(14);
+            layer.addView(volumePill, lp);
+        }
+        StringBuilder bars = new StringBuilder();
+        for (int i = 0; i < 10; i++) bars.append(i < (v + 5) / 10 ? "▮" : "▯");
+        volumePill.setText("Game volume  " + bars + "  " + v + "%");
+        volumePill.animate().cancel();
+        volumePill.setAlpha(1f);
+        ui.removeCallbacks(hideVolumePill);
+        ui.postDelayed(hideVolumePill, 1400);
+    }
+
+    // ------------------------------------------------------------------ controller D-pad
+    // While playing: up / down volume, right opens the service menu, left is Cancel (also clears a machine's
+    // first-start messages). With the service panel open: left Cancel, down Down, up Up, right Enter.
+    private int hatX, hatY;
+    private int heldDir;
+    private final Runnable volumeRepeat = new Runnable() { public void run() {
+        if (heldDir == KeyEvent.KEYCODE_DPAD_UP || heldDir == KeyEvent.KEYCODE_DPAD_DOWN) {
+            stepVolume(heldDir == KeyEvent.KEYCODE_DPAD_UP ? 1 : -1);
+            ui.postDelayed(this, 160);
+        }
+    } };
+
+    private static boolean isDpad(int k) {
+        return k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT;
+    }
+
+    private void dpad(int dir, boolean down) {
+        if (serviceBar != null) {
+            int i = dir == KeyEvent.KEYCODE_DPAD_LEFT ? 0 : dir == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : dir == KeyEvent.KEYCODE_DPAD_UP ? 2 : 3;
+            int[] keys = {SVC_CANCEL, SVC_DOWN, SVC_UP, SVC_ENTER};
+            serviceKey(keys[i], down);
+            View b = svcButtons[i];
+            if (b != null) {
+                b.setBackground(Ui.round(down ? Ui.ACCENT : Ui.SURFACE2, down ? Ui.ACCENT : Ui.EDGE, px(14), px(1)));
+                if (down) Pad.select(b);
+            }
+            return;
+        }
+        if (!tableReady) return;
+        if (!down) { if (dir == heldDir) { heldDir = 0; ui.removeCallbacks(volumeRepeat); } return; }
+        switch (dir) {
+            case KeyEvent.KEYCODE_DPAD_UP:
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                heldDir = dir;
+                stepVolume(dir == KeyEvent.KEYCODE_DPAD_UP ? 1 : -1);
+                ui.removeCallbacks(volumeRepeat);
+                ui.postDelayed(volumeRepeat, 450);
+                break;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: openService(); break;
+            case KeyEvent.KEYCODE_DPAD_LEFT: tap(SVC_CANCEL); break;
+        }
+    }
+
+    /** Joystick motion (the PlayStation D-pad arrives this way). Returns true when the overlay used it. */
     private int lastNavDir;
     private long lastNavAt;
 
     public boolean onPadMotionEvent(MotionEvent e) {
+        if (capturing) return false;
+        if (controllerDiagram != null) { controllerDiagram.onMotion(e); return true; }
         View root = touchCard != null ? touchCard : sheet;
-        if (capturing || root == null) { onPadMotion(e); return false; }
+        if (root == null) { onPadMotion(e); return false; }
         float hx = e.getAxisValue(MotionEvent.AXIS_HAT_X), hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y);
         float sx = e.getAxisValue(MotionEvent.AXIS_X), sy = e.getAxisValue(MotionEvent.AXIS_Y);
         float x = Math.abs(hx) > 0.5f ? hx : Math.abs(sx) > 0.6f ? sx : 0;
         float y = Math.abs(hy) > 0.5f ? hy : Math.abs(sy) > 0.6f ? sy : 0;
         int dir = y < 0 ? KeyEvent.KEYCODE_DPAD_UP : y > 0 ? KeyEvent.KEYCODE_DPAD_DOWN : x < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : x > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : 0;
         long now = SystemClock.uptimeMillis();
-        if (dir != 0 && (dir != lastNavDir || now - lastNavAt > 220)) {
+        // first move at once, then repeat while held (after a short pause), like a keyboard
+        if (dir != 0 && (dir != lastNavDir || now - lastNavAt > (now - navHeldSince > 500 ? 110 : 500))) {
+            if (dir != lastNavDir) navHeldSince = now;
             lastNavAt = now;
             Pad.navigate(root, new KeyEvent(KeyEvent.ACTION_DOWN, dir), null, null, null);
         }
@@ -1651,17 +1875,21 @@ public final class GameOverlay {
         return true;
     }
 
-    public void onPadMotion(MotionEvent e) {
-        float hx = e.getAxisValue(MotionEvent.AXIS_HAT_X);
-        boolean right = hx > 0.5f;
-        if (right && !hatRight && sheet == null && touchCard == null) dpadRight();
-        hatRight = right;
-    }
+    private long navHeldSince;
 
-    private void dpadRight() {
-        if (!tableReady || doorOpen || !Service.panel(system).door) return;
-        setDoor(true);
-        ui.postDelayed(new Runnable() { public void run() { tap(KeyEvent.KEYCODE_0); } }, 400);
+    /** The D-pad as hat axes while playing: turned into presses and releases. */
+    public void onPadMotion(MotionEvent e) {
+        int nx = Math.round(e.getAxisValue(MotionEvent.AXIS_HAT_X)), ny = Math.round(e.getAxisValue(MotionEvent.AXIS_HAT_Y));
+        if (nx != hatX) {
+            if (hatX != 0) dpad(hatX < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT, false);
+            if (nx != 0) dpad(nx < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT, true);
+            hatX = nx;
+        }
+        if (ny != hatY) {
+            if (hatY != 0) dpad(hatY < 0 ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_DOWN, false);
+            if (ny != 0) dpad(ny < 0 ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_DOWN, true);
+            hatY = ny;
+        }
     }
 
     /** A button that holds its key down for as long as it is touched (menus auto-repeat on a long press). */
@@ -1685,13 +1913,13 @@ public final class GameOverlay {
             public boolean onTouch(View v, MotionEvent e) {
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
-                        sendKey(btn.key, true);
+                        if (isSvc(btn.key)) serviceKey(btn.key, true); else sendKey(btn.key, true);
                         t.setBackground(Ui.round(Ui.ACCENT, Ui.ACCENT, px(14), px(1)));
                         main.setTextColor(Ui.ACCENT_INK);
                         return true;
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
-                        sendKey(btn.key, false);
+                        if (isSvc(btn.key)) serviceKey(btn.key, false); else sendKey(btn.key, false);
                         t.setBackground(Ui.round(Ui.SURFACE2, Ui.EDGE, px(14), px(1)));
                         main.setTextColor(Ui.INK);
                         return true;
@@ -1700,9 +1928,11 @@ public final class GameOverlay {
             }
         });
         // controller: A presses it briefly
-        t.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { tap(btn.key); } });
+        t.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { if (isSvc(btn.key)) serviceTap(btn.key); else tap(btn.key); } });
         return t;
     }
+
+    private static boolean isSvc(int k) { return k == SVC_CANCEL || k == SVC_DOWN || k == SVC_UP || k == SVC_ENTER; }
 
     // ------------------------------------------------------------------ widgets
     private void section(LinearLayout b, String s) {

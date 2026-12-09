@@ -21,6 +21,10 @@ public final class VPlusJNI {
     public static native void SetHideTableDmd(boolean hide);
     public static native void SetControllerLayout(boolean triggerFlippers, boolean applyNow);
     public static native String[] Controllers();
+    public static native int GetVolume(int which);
+    public static native void Resync(int surfaceW, int surfaceH);
+    public static native boolean GetDefaultCamera(float[] out);
+    public static native void SetVolume(int which, int value);
     /** "index|label|buttons" for each input action */
     public static native String[] ListActions();
     public static native void StartCapture();

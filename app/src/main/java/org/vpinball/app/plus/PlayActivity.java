@@ -59,7 +59,7 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
             String rom = t != null ? Meta.cachedRom(this, t.vpx) : null;
             if (rom != null && overlay != null) overlay.setFirstBoot(!Vpx.hasNvram(this, rom));
         } catch (Throwable ignored) {}
-        try { org.vpinball.app.jni.VPlusJNI.SetHideTableDmd(DmdPanel.overlayFor(this, table) && Vpx.prefs(this).getBoolean("hideTableDmd", true) && !Vpx.prefs(this).getBoolean("ovHidden:" + table, false)); } catch (Throwable ignored) {}
+        try { org.vpinball.app.jni.VPlusJNI.SetHideTableDmd(false); } catch (Throwable ignored) {}
         // let SDL create its surface before the table starts loading
         ui.postDelayed(new Runnable() { public void run() {
             if (path != null && !closed) Engine.play(path);

@@ -249,7 +249,9 @@ public final class Vpx {
         if (base == null || start == 0) return;
         long secs = Math.max(0, (System.currentTimeMillis() - start) / 1000);
         if (secs > 12 * 3600) secs = 0; // ignore nonsense (phone slept with game open, clock change)
-        p.edit().putLong("secs:" + base, p.getLong("secs:" + base, 0) + secs).remove("session").remove("sessionStart").apply();
+        String rom = p.getString("sessionRom", ""), game = p.getString("sessionGame", base);
+        p.edit().putLong("secs:" + base, p.getLong("secs:" + base, 0) + secs).remove("session").remove("sessionStart").remove("sessionRom").remove("sessionGame").apply();
+        if (c instanceof Activity && rom.length() > 0) HighScores.afterPlay((Activity) c, rom, game);
     }
 
     /** "Restart table" from the game menu: once the player has fully closed, start the same table again. */
@@ -285,8 +287,13 @@ public final class Vpx {
             return "A table is still open. Exit it first to start another.";
         }
         if (!Engine.isReady()) return "The engine is still starting. Try again in a moment.";
+        String rom = Meta.cachedRom(c, t.vpx);
+        if (rom != null && rom.length() > 0 && romZip(c, rom) == null)
+            return "This table needs the ROM " + rom + ".zip, which isn't in your ROMs folder. Open the table to add it.";
         prefs(c).edit().putInt("plays:" + t.base, plays(c, t.base) + 1).putLong("last:" + t.base, System.currentTimeMillis())
-          .putString("session", t.base).putLong("sessionStart", System.currentTimeMillis()).apply();
+          .putString("session", t.base).putLong("sessionStart", System.currentTimeMillis())
+          .putString("sessionRom", rom == null ? "" : rom).putString("sessionGame", Meta.info(c, t.base).name).apply();
+        HighScores.beforePlay(c, rom);
         Engine.prepareTable(c, t);
         Intent i = new Intent(a, PlayActivity.class);
         i.putExtra("path", t.vpx.getAbsolutePath());

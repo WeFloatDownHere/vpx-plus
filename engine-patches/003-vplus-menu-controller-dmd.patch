@@ -73,7 +73,7 @@ index bcc5ca1..2f1d43f 100644
     const string& GetDeviceSettingId(uint16_t deviceId) const override;
     const string& GetDeviceName(uint16_t deviceId) const;
 diff --git a/src/input/SDLInputHandler.h b/src/input/SDLInputHandler.h
-index b36907c..3f77f02 100644
+index b36907c..cac5cfc 100644
 --- a/src/input/SDLInputHandler.h
 +++ b/src/input/SDLInputHandler.h
 @@ -1,6 +1,7 @@
@@ -84,7 +84,7 @@ index b36907c..3f77f02 100644
  
  #include <filesystem>
  
-@@ -555,17 +556,30 @@ private:
+@@ -555,23 +556,33 @@ private:
                    auto defaultMapping = [this, deviceId, leftTrigger, rightTrigger, leftShoulder, rightShoulder, leftStickX, leftStickY, rightStickY, southButton, northButton, eastButton,
                                             backButton, startButton, dpadLeftButton, dpadRightButton, dpadUpButton, dpadDownButton](InputManager::MappingSetupHandler& map)
                    {
@@ -121,7 +121,14 @@ index b36907c..3f77f02 100644
 +                     map.MapAction(ButtonMapping::Create(deviceId, startButton), m_pininput.GetOpenInGameUIActionId()); // VPX Plus: Options/Menu opens the menu
                       if (dpadLeftButton != 0xFFFF && dpadRightButton != 0xFFFF && dpadUpButton != 0xFFFF && dpadDownButton != 0xFFFF)
                       {
-                         map.MapAction(ButtonMapping::Create(deviceId, dpadLeftButton), m_pininput.GetServiceActionId(0));
+-                        map.MapAction(ButtonMapping::Create(deviceId, dpadLeftButton), m_pininput.GetServiceActionId(0));
+-                        map.MapAction(ButtonMapping::Create(deviceId, dpadDownButton), m_pininput.GetServiceActionId(1));
+-                        map.MapAction(ButtonMapping::Create(deviceId, dpadUpButton), m_pininput.GetServiceActionId(2));
+-                        map.MapAction(ButtonMapping::Create(deviceId, dpadRightButton), m_pininput.GetServiceActionId(3));
++                        // VPX Plus: the D-pad is handled by the app (volume, service menu), not mapped to service keys
+ 
+                         map.MapAction(ButtonMapping::Create(deviceId, dpadUpButton), m_pininput.GetUIUpActionId());
+                         map.MapAction(ButtonMapping::Create(deviceId, dpadDownButton), m_pininput.GetUIDownActionId());
 diff --git a/src/parts/flasher.cpp b/src/parts/flasher.cpp
 index c4e6ed2..e48e6a4 100644
 --- a/src/parts/flasher.cpp
