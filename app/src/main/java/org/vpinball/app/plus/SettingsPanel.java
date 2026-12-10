@@ -51,6 +51,9 @@ public final class SettingsPanel {
         q.addView(rotation(a));
         col.addView(q);
 
+        col.addView(header(a, "ROM management"));
+        col.addView(RomUi.settings(a, new Runnable() { public void run() { if (a instanceof HomeActivity) ((HomeActivity) a).show(4); } }));
+
         if (Engine.isReady()) Settings.render(a, col, Settings.groups(a), new Settings.EngineValues(), false, "app");
         else col.addView(text(a, "The engine is starting. Settings appear in a moment.", 14, MUTE, false), fullWidth(a, 12));
 
@@ -113,46 +116,61 @@ public final class SettingsPanel {
     }
 
     /** One tap sets render scale, smoothing, reflections, frame rate and texture size together. */
+    static final String[] GFX_NAMES = {"Battery saver", "Balanced", "Best looking"};
+    static final String[] GFX_ABOUT = {
+        "Smooth and cool-running: 30 frames a second, lighter effects. Good for older phones or long sessions.",
+        "The default: 60 frames a second with good reflections. Right for most phones.",
+        "Sharpest picture and every effect, as fast as the screen allows. Best on recent, powerful phones; uses more battery."};
+    // AAFactor, MSAASamples, FXAA, PFReflection, SSRefl, DynamicAO, MaxFramerate, MaxTexDimension
+    static final float[][] GFX_VALUES = {
+        {0.75f, 0, 1, 2, 0, 0, 30, 2048},
+        {1f, 0, 2, 3, 0, 0, 60, 3072},
+        {1.25f, 1, 3, 5, 1, 1, -1, 4096}};
+
+    static void applyGfx(int k) {
+        float[] v = GFX_VALUES[k];
+        Engine.setFloat("Player", "AAFactor", v[0]);
+        Engine.setInt("Player", "MSAASamples", (int) v[1]);
+        Engine.setInt("Player", "FXAA", (int) v[2]);
+        Engine.setInt("Player", "PFReflection", (int) v[3]);
+        Engine.setBool("Player", "SSRefl", v[4] != 0);
+        Engine.setBool("Player", "DynamicAO", v[5] != 0);
+        Engine.setFloat("Player", "MaxFramerate", v[6]);
+        Engine.setInt("Player", "MaxTexDimension", (int) v[7]);
+    }
+
+    /** Which preset the engine's settings match, or -1 (changed by hand). */
+    static int currentGfx() {
+        if (!Engine.isReady()) return -1;
+        for (int i = 0; i < 3; i++) {
+            float[] v = GFX_VALUES[i];
+            if (Math.abs(Engine.getFloat("Player", "AAFactor", 1) - v[0]) < 0.01f && Engine.getInt("Player", "FXAA", 7) == (int) v[2]
+                    && Engine.getInt("Player", "PFReflection", 5) == (int) v[3] && Math.abs(Engine.getFloat("Player", "MaxFramerate", -1) - v[6]) < 0.01f)
+                return i;
+        }
+        return -1;
+    }
+
     static View presets(final Activity a) {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(0, px(a, 10), 0, px(a, 12));
         box.addView(text(a, "Graphics", 16, INK, false));
-        box.addView(text(a, "Pick one. Fine-tune below if you like.", 13, MUTE, false));
+        final int current = currentGfx();
         Ui.Flow f = new Ui.Flow(a);
-        final String[] names = {"Battery saver", "Balanced", "Best looking"};
-        // AAFactor, MSAASamples, FXAA, PFReflection, SSRefl, DynamicAO, MaxFramerate, MaxTexDimension
-        final float[][] vals = {
-            {0.75f, 0, 1, 2, 0, 0, 30, 2048},
-            {1f, 0, 2, 3, 0, 0, 60, 3072},
-            {1.25f, 1, 3, 5, 1, 1, -1, 4096}};
-        int current = -1;
-        if (Engine.isReady()) {
-            for (int i = 0; i < 3 && current < 0; i++) {
-                float[] v = vals[i];
-                if (Math.abs(Engine.getFloat("Player", "AAFactor", 1) - v[0]) < 0.01f && Engine.getInt("Player", "FXAA", 7) == (int) v[2]
-                        && Engine.getInt("Player", "PFReflection", 5) == (int) v[3] && Math.abs(Engine.getFloat("Player", "MaxFramerate", -1) - v[6]) < 0.01f)
-                    current = i;
-            }
-        }
         for (int i = 0; i < 3; i++) {
             final int k = i;
-            f.addView(chip(a, names[i], current == i, new Runnable() { public void run() {
+            f.addView(chip(a, GFX_NAMES[i], current == i, new Runnable() { public void run() {
                 if (!Engine.isReady()) return;
-                float[] v = vals[k];
-                Engine.setFloat("Player", "AAFactor", v[0]);
-                Engine.setInt("Player", "MSAASamples", (int) v[1]);
-                Engine.setInt("Player", "FXAA", (int) v[2]);
-                Engine.setInt("Player", "PFReflection", (int) v[3]);
-                Engine.setBool("Player", "SSRefl", v[4] != 0);
-                Engine.setBool("Player", "DynamicAO", v[5] != 0);
-                Engine.setFloat("Player", "MaxFramerate", v[6]);
-                Engine.setInt("Player", "MaxTexDimension", (int) v[7]);
-                toast(a, names[k] + " set");
+                applyGfx(k);
+                toast(a, GFX_NAMES[k] + " set");
                 if (a instanceof HomeActivity) ((HomeActivity) a).show(4);
             } }));
         }
+        if (current < 0) f.addView(chip(a, "Custom", true, null));
         box.addView(f, fullWidth(a, 8));
+        box.addView(text(a, current >= 0 ? "On now: " + GFX_NAMES[current] + ". " + GFX_ABOUT[current]
+                : "On now: Custom (graphics settings changed by hand below). Pick a preset to start from one.", 13, MUTE, false), fullWidth(a, 6));
         return box;
     }
 }

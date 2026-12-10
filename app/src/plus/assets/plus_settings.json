@@ -93,33 +93,6 @@
   ]
  },
  {
-  "title": "Sound",
-  "items": [
-   {
-    "section": "Player",
-    "key": "MusicVolume",
-    "label": "Music and speech",
-    "desc": "Backglass speakers: music, callouts, ROM sound.",
-    "type": "int",
-    "min": 0.0,
-    "max": 100.0,
-    "def": 100.0,
-    "unit": "%"
-   },
-   {
-    "section": "Player",
-    "key": "SoundVolume",
-    "label": "Table sounds",
-    "desc": "Flippers, bumpers, ball rolling.",
-    "type": "int",
-    "min": 0.0,
-    "max": 100.0,
-    "def": 100.0,
-    "unit": "%"
-   }
-  ]
- },
- {
   "title": "Lighting",
   "items": [
    {

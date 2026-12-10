@@ -122,7 +122,7 @@ public final class Ui {
         b.setMinHeight(px(c, 38));
         b.setPadding(px(c, 14), 0, px(c, 14), 0);
         b.setBackground(round(on ? ACCENT : SURFACE2, on ? ACCENT : EDGE, px(c, 19), px(c, 1)));
-        b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { r.run(); } });
+        if (r != null) b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { r.run(); } });
         return b;
     }
 

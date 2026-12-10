@@ -98,6 +98,11 @@ public final class Engine {
 
     /** Defaults chosen for phones, applied once (the user's own choices are kept after that). */
     static void firstRunDefaults() {
+        if (!jni.VPinballLoadValueBool("Standalone", "PlusGfxPreset", false)) {
+            // start on the Balanced graphics preset, so Quick setup always shows what is on
+            SettingsPanel.applyGfx(1);
+            jni.VPinballSaveValueBool("Standalone", "PlusGfxPreset", true);
+        }
         if (jni.VPinballLoadValueBool("Standalone", "PlusDefaults", false)) return;
         // Vulkan draws flippers, saucers and the ball correctly where OpenGL ES drops parts on many phones
         jni.VPinballSaveValueString("Player", "GfxBackend", "Vulkan");

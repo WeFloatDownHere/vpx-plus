@@ -53,7 +53,7 @@ public final class PadDiagram extends View {
         String[] f = face();
         return (triggerFlippers ? l2() + " and " + r2() : l1() + " and " + r1()) + ": flippers. "
                 + (triggerFlippers ? l1() + " and " + r1() : l2() + " and " + r2()) + ": magna-save. "
-                + f[2] + ": launch ball. " + f[1] + ": start. " + f[0] + ": insert coin. " + start() + ": menu. Left stick: nudge. Right stick: plunger. D-pad up and down: volume. D-pad right: service menu. D-pad left: cancel.";
+                + f[2] + ": launch ball. " + f[1] + ": start. " + f[0] + ": insert coin. " + start() + ": menu. Left stick: nudge. Right stick: plunger. D-pad: the machine's service buttons (up Up, down Down, right Enter, left Cancel).";
     }
 
     @Override protected void onMeasure(int ws, int hs) {
@@ -149,9 +149,9 @@ public final class PadDiagram extends View {
         photoCallout(c, ix, iy, iw, ih, fl, lx, 5 * u, (sf ? "L1" : "L2") + "  Left flipper", true, true, u, fl);
         photoCallout(c, ix, iy, iw, ih, ml, lx, 11 * u, (sf ? "L2" : "L1") + "  Magna-save", true, false, u, ml);
         photoCallout(c, ix, iy, iw, ih, SHARE, lx, 17 * u, "SHARE  Menu", true, false, u, SHARE);
-        photoCallout(c, ix, iy, iw, ih, DUP, lx, 23 * u, "D-pad ↑ ↓  Volume", true, false, u, DUP, DDOWN);
-        photoCallout(c, ix, iy, iw, ih, DLEFT, lx, 29 * u, "D-pad ←  Cancel", true, false, u, DLEFT);
-        photoCallout(c, ix, iy, iw, ih, DRIGHT, lx, 35 * u, "D-pad →  Service menu", true, false, u, DRIGHT);
+        photoCallout(c, ix, iy, iw, ih, DUP, lx, 23 * u, "D-pad ↑ ↓  Service Up / Down", true, false, u, DUP, DDOWN);
+        photoCallout(c, ix, iy, iw, ih, DLEFT, lx, 29 * u, "D-pad ←  Service Cancel", true, false, u, DLEFT);
+        photoCallout(c, ix, iy, iw, ih, DRIGHT, lx, 35 * u, "D-pad →  Service Enter", true, false, u, DRIGHT);
         photoCallout(c, ix, iy, iw, ih, LS, lx, 45 * u, "Left stick  Nudge", true, false, u, LS);
         // right column
         photoCallout(c, ix, iy, iw, ih, fr, rx, 5 * u, (sf ? "R1" : "R2") + "  Right flipper", false, true, u, fr);

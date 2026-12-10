@@ -2,6 +2,8 @@
 // VPX Plus native additions: DMD frames for the app's own movable DMD, pause, and live point of view changes.
 
 #include "core/stdafx.h"
+#include <dlfcn.h>
+#include <atomic>
 #include "core/extern.h"
 #include "parts/pintable.h"
 #include "renderer/Renderer.h"
@@ -30,6 +32,7 @@ static uint32_t endpointId = 0;
 static std::mutex srcMutex;
 static std::unique_ptr<CtrlItemConsumer<DisplaySrcId>> dmdSource;
 static unsigned int lastFrameId = 0xFFFFFFFFu;
+static std::atomic<bool> preferMono { false };
 
 // Prefer the largest colour display (colourised ROMs), else the largest monochrome one. Skip video monitors.
 static void SelectSource(std::vector<DisplaySrcId>& items)
@@ -39,8 +42,12 @@ static void SelectSource(std::vector<DisplaySrcId>& items)
    auto ok = [](const DisplaySrcId& s) {
       return (s.hardware & CTLPI_DISPLAY_HARDWARE_FAMILY_MASK) != CTLPI_DISPLAY_HARDWARE_CRT_DISPLAY && s.width * s.height <= 512u * 128u;
    };
-   for (const DisplaySrcId& s : items)
-      if (s.frameFormat != CTLPI_DISPLAY_FORMAT_LUM32F && ok(s) && s.width > best.width) { best = s; found = true; }
+   if (preferMono)
+      for (const DisplaySrcId& s : items)
+         if (s.frameFormat == CTLPI_DISPLAY_FORMAT_LUM32F && ok(s) && s.width > best.width) { best = s; found = true; }
+   if (!found)
+      for (const DisplaySrcId& s : items)
+         if (s.frameFormat != CTLPI_DISPLAY_FORMAT_LUM32F && ok(s) && s.width > best.width) { best = s; found = true; }
    if (!found)
       for (const DisplaySrcId& s : items)
          if (s.frameFormat == CTLPI_DISPLAY_FORMAT_LUM32F && ok(s) && s.width > best.width) { best = s; found = true; }
@@ -304,6 +311,46 @@ JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_ResetAllActions(JNIEnv
 JNIEXPORT jboolean JNICALL Java_org_vpinball_app_jni_VPlusJNI_EngineUiOpen(JNIEnv*, jclass)
 {
    return (g_pplayer && g_pplayer->m_liveUI && g_pplayer->m_liveUI->IsInGameUIOpened()) ? JNI_TRUE : JNI_FALSE;
+}
+
+// Reads the running machine's CPU memory (the score and game-over locations of the high score maps). Uses
+// libpinmame directly; returns null when no ROM is running.
+typedef int (*PinmameReadMemFn)(uint32_t address, uint8_t* const p_buffer, int size);
+typedef int (*PinmameIsRunningFn)();
+JNIEXPORT jbyteArray JNICALL Java_org_vpinball_app_jni_VPlusJNI_ReadCpu(JNIEnv* env, jclass, jint address, jint size)
+{
+   static PinmameReadMemFn readMem = nullptr;
+   static PinmameIsRunningFn isRunning = nullptr;
+   static bool looked = false;
+   if (!looked)
+   {
+      looked = true;
+      void* h = dlopen("libpinmame.so", RTLD_NOW | RTLD_NOLOAD);
+      if (!h) h = dlopen("libpinmame.so", RTLD_NOW);
+      if (h)
+      {
+         readMem = (PinmameReadMemFn)dlsym(h, "PinmameReadMainCPUMemory");
+         isRunning = (PinmameIsRunningFn)dlsym(h, "PinmameIsRunning");
+      }
+   }
+   if (!readMem || size <= 0 || size > 4096 || (isRunning && !isRunning()))
+      return nullptr;
+   std::vector<uint8_t> buf(size);
+   if (readMem((uint32_t)address, buf.data(), size) < 0)
+      return nullptr;
+   jbyteArray out = env->NewByteArray(size);
+   env->SetByteArrayRegion(out, 0, size, (const jbyte*)buf.data());
+   return out;
+}
+
+// Prefer the monochrome DMD over a colour-pack one (when the player picked their own colours), and re-select.
+JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_SetPreferMono(JNIEnv*, jclass, jboolean mono)
+{
+   VPlus::preferMono = mono;
+   SDL_RunOnMainThread([](void*) {
+      std::lock_guard lock(VPlus::srcMutex);
+      if (VPlus::dmdSource) VPlus::dmdSource->Refresh();
+   }, nullptr, false);
 }
 
 // Game sound volume, 0..100. which: 0 backglass (ROM / music), 1 playfield (mechanical sounds). Applied live and saved.

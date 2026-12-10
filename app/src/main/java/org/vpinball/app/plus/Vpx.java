@@ -251,7 +251,6 @@ public final class Vpx {
         if (secs > 12 * 3600) secs = 0; // ignore nonsense (phone slept with game open, clock change)
         String rom = p.getString("sessionRom", ""), game = p.getString("sessionGame", base);
         p.edit().putLong("secs:" + base, p.getLong("secs:" + base, 0) + secs).remove("session").remove("sessionStart").remove("sessionRom").remove("sessionGame").apply();
-        if (c instanceof Activity && rom.length() > 0) HighScores.afterPlay((Activity) c, rom, game);
     }
 
     /** "Restart table" from the game menu: once the player has fully closed, start the same table again. */
@@ -293,7 +292,6 @@ public final class Vpx {
         prefs(c).edit().putInt("plays:" + t.base, plays(c, t.base) + 1).putLong("last:" + t.base, System.currentTimeMillis())
           .putString("session", t.base).putLong("sessionStart", System.currentTimeMillis())
           .putString("sessionRom", rom == null ? "" : rom).putString("sessionGame", Meta.info(c, t.base).name).apply();
-        HighScores.beforePlay(c, rom);
         Engine.prepareTable(c, t);
         Intent i = new Intent(a, PlayActivity.class);
         i.putExtra("path", t.vpx.getAbsolutePath());

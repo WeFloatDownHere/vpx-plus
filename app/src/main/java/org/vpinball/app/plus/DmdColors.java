@@ -56,6 +56,38 @@ public final class DmdColors {
         {"crt", "Retro amber CRT", "#140800", "#6E3A00", "#FFB000", "#FFF0C0"},
     };
 
+    /** Two-tone: id, name, dim colour, bright colour. Soft parts of the picture take one, bright parts the other. */
+    public static final String[][] TWOTONE = {
+        {"tt-orange-blue", "Orange & blue", "#FF5820", "#3FC8FF"},
+        {"tt-red-yellow", "Red & yellow", "#E0102F", "#FFE823"},
+        {"tt-blue-white", "Blue & white", "#2E6BFF", "#F2F2FF"},
+        {"tt-green-gold", "Green & gold", "#15C823", "#FFC83C"},
+        {"tt-purple-pink", "Purple & pink", "#6A4BFF", "#FF3FA4"},
+        {"tt-teal-amber", "Teal & amber", "#00B8A6", "#FFA020"},
+        {"tt-red-white", "Red & white", "#E0102F", "#FFE6C8"},
+        {"tt-cyan-magenta", "Cyan & magenta", "#2AF0FF", "#FF2EE6"},
+    };
+
+    public static String[] twoToneById(String id) {
+        for (String[] t : TWOTONE) if (t[0].equals(id)) return t;
+        return null;
+    }
+
+    /** True when the ROM has a colour pack (Serum, PIN2DMD or VNI files) in altcolor. */
+    public static boolean hasPack(Context c, String rom) {
+        if (rom == null || rom.length() == 0) return false;
+        for (File pm : Vpx.pinmameDirs(c)) {
+            File dir = Vpx.childCI(Vpx.childCI(pm, "altcolor"), rom);
+            String[] l = dir == null ? null : dir.list();
+            if (l == null) continue;
+            for (String n : l) {
+                String s = n.toLowerCase(Locale.US);
+                if (s.endsWith(".crz") || s.endsWith(".crom") || s.endsWith(".cromc") || s.endsWith(".pal") || s.endsWith(".vni") || s.endsWith(".pac")) return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Full-colour effects, painted per pixel: id, name, axis (x across, y down, d diagonal, t whole display over time),
      * animated (1/0), then 3-7 colour stops.
@@ -162,12 +194,20 @@ public final class DmdColors {
         public int color;          // engine colour (and single-colour DMD colour)
         public String[] palette;   // shaded palette, or null
         public String[] effect;    // full-colour effect, or null
+        public String[] two;       // two-tone, or null
         public String label;
         public boolean engineDefault;
         public boolean animated() { return effect != null && "1".equals(effect[3]); }
     }
 
     static void applyFullColour(Look l, String id, String suffix) {
+        String[] t = twoToneById(id);
+        if (t != null) {
+            l.two = t;
+            l.color = Color.parseColor(t[3]);
+            l.label = t[1] + suffix;
+            return;
+        }
         String[] e = effectById(id);
         if (e != null) {
             l.effect = e;
@@ -186,7 +226,7 @@ public final class DmdColors {
         Look l = new Look();
         String key = rom != null && rom.length() > 0 ? rom : (base != null ? base : "");
         String ov = override(c, base);
-        if (ov != null) {
+        if (ov != null && !"default".equals(ov)) {
             if (ov.startsWith("preset:")) { l.color = presetColor(ov.substring(7)); l.label = presetName(ov.substring(7)) + " (this table)"; return l; }
             if (ov.startsWith("custom:")) { try { l.color = Color.parseColor(ov.substring(7)); } catch (Exception e) { l.color = DEFAULT_COLOR; } l.label = "Custom (this table)"; return l; }
             if (ov.startsWith("palette:")) { applyFullColour(l, ov.substring(8), " (this table)"); return l; }
@@ -237,6 +277,14 @@ public final class DmdColors {
     /** 16 ARGB colours, level 0 (off) to 15 (full), for single colours and shaded palettes. */
     public static int[] levels(Look l, int unlitPct) {
         int[] out = new int[16];
+        if (l.two != null) {
+            int dim = Color.parseColor(l.two[2]), bright = Color.parseColor(l.two[3]);
+            out[0] = scale(dim, unlitPct / 100f * 0.12f);
+            // levels 1-9: the first colour, getting brighter; 10-15: the second colour
+            for (int i = 1; i < 10; i++) out[i] = mix(out[0], dim, (float) Math.pow(i / 9f, 0.8));
+            for (int i = 10; i < 16; i++) out[i] = mix(scale(bright, 0.75f), bright, (i - 10) / 5f);
+            return out;
+        }
         if (l.palette != null) {
             int[] s = stops(l.palette, 2);
             out[0] = scale(s[0], unlitPct / 100f * 0.8f);

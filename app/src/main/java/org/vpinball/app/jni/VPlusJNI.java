@@ -22,6 +22,8 @@ public final class VPlusJNI {
     public static native void SetControllerLayout(boolean triggerFlippers, boolean applyNow);
     public static native String[] Controllers();
     public static native int GetVolume(int which);
+    public static native byte[] ReadCpu(int address, int size);
+    public static native void SetPreferMono(boolean mono);
     public static native void Resync(int surfaceW, int surfaceH);
     public static native boolean GetDefaultCamera(float[] out);
     public static native void SetVolume(int which, int value);

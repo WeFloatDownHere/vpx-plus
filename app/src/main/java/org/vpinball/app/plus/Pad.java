@@ -86,6 +86,13 @@ public final class Pad {
     /** Makes every clickable view focusable with a visible focus ring. Call after building a screen. */
     public static void prepare(View root) {
         if (root == null) return;
+        if (root instanceof android.widget.AbsListView) {
+            // lists move their own selection (drawn as a ring by their selector); no ring around the list itself
+            root.setFocusable(true);
+            if (android.os.Build.VERSION.SDK_INT >= 26) root.setDefaultFocusHighlightEnabled(false);
+            if (root.getForeground() instanceof StateListDrawable) root.setForeground(null);
+            return;
+        }
         if (root instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) root;
             for (int i = 0; i < g.getChildCount(); i++) prepare(g.getChildAt(i));
@@ -95,6 +102,23 @@ public final class Pad {
             if (android.os.Build.VERSION.SDK_INT >= 26) root.setDefaultFocusHighlightEnabled(false);
             if (root.getForeground() == null || root.getForeground() instanceof StateListDrawable) root.setForeground(ring(root.getContext()));
         }
+    }
+
+    /** A ring drawn around the selected item of a list or grid (its selector). */
+    public static Drawable selectorRing(final Context c) {
+        return new Drawable() {
+            final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override public void draw(Canvas cv) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Ui.px(c, 3));
+                p.setColor(RING);
+                float k = Ui.px(c, 2);
+                cv.drawRoundRect(getBounds().left + k, getBounds().top + k, getBounds().right - k, getBounds().bottom - k, Ui.px(c, 14), Ui.px(c, 14), p);
+            }
+            @Override public void setAlpha(int a) {}
+            @Override public void setColorFilter(android.graphics.ColorFilter f) {}
+            @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        };
     }
 
     static Drawable ring(final Context c) {
@@ -319,7 +343,16 @@ public final class Pad {
         if (k == KeyEvent.KEYCODE_BUTTON_A) {
             View f = a.getCurrentFocus();
             if (f == null) { if (!up) androidFocusFirst(a.getWindow().getDecorView()); return true; }
-            if (up) f.performClick();
+            if (up) {
+                if (f instanceof android.widget.AbsListView) {
+                    // a list or grid: open the item the ring is on
+                    android.widget.AbsListView l = (android.widget.AbsListView) f;
+                    View item = l.getSelectedView();
+                    int pos = l.getSelectedItemPosition();
+                    if (item != null && item.hasOnClickListeners()) item.performClick();
+                    else if (item != null && pos >= 0) l.performItemClick(item, pos, l.getItemIdAtPosition(pos));
+                } else f.performClick();
+            }
             return true;
         }
         if (k == KeyEvent.KEYCODE_BUTTON_B) { if (up) a.onBackPressed(); return true; }

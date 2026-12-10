@@ -36,6 +36,13 @@ for rom, path in idx.items():
                 hs.append(e)
         if not hs: mapidx[path] = -1; continue
         entry = {'p': md['platform'], 'hs': hs}
+        gs = m.get('game_state') or {}
+        sc = gs.get('scores') or []
+        if sc and 'game_over' in gs:
+            g = {'sc': [sub(x, 0, 0) for x in sc], 'go': sub(gs['game_over'], 0, 0)}
+            if gs['game_over'].get('invert'): g['go']['inv'] = True
+            if 'player_count' in gs: g['pc'] = sub(gs['player_count'], 0, 0)
+            entry['gs'] = g
         if 'char_map' in md: entry['cm'] = md['char_map']
         mapidx[path] = len(maps); maps.append(entry)
     if mapidx[path] >= 0: roms[rom] = mapidx[path]

@@ -80,58 +80,9 @@ public final class DmdPanel {
         }
         col.addView(under, fullWidth(a, 8));
 
-        // colour style
-        col.addView(header(a, "Color style"));
-        LinearLayout modes = card(a);
-        int[] ids = {DmdColors.MODE_AUTO, DmdColors.MODE_PRESET, DmdColors.MODE_ROTATE, DmdColors.MODE_SHADES};
-        String[] names = {"Realistic", "One color", "A different color per table", "Full color"};
-        String[] notes = {
-            "Matches the real machine: orange plasma for most 1990s games, amber LED for newer Stern, blue-green for Gottlieb System 80B.",
-            "Pick any color, or mix your own.",
-            "Pick a few colors. Each table gets one of them automatically.",
-            "Every brightness level, or every part of the display, gets its own color. Some effects move."};
-        for (int i = 0; i < ids.length; i++) {
-            if (i > 0) modes.addView(divider(a));
-            final int m = ids[i];
-            modes.addView(radioRow(a, names[i], notes[i], mode == m, new Runnable() { public void run() { DmdColors.setMode(a, m); again.run(); } }));
-        }
-        col.addView(modes);
-
-        if (mode == DmdColors.MODE_PRESET) {
-            final String cur = DmdColors.preset(a);
-            col.addView(header(a, "Color"));
-            Ui.Flow f = swatches(a, new String[]{cur}, new SwatchPick() {
-                public void pick(String id) { p.edit().putString("dmdPreset", id).putInt("dmdMode", DmdColors.MODE_PRESET).apply(); again.run(); }
-            });
-            f.addView(colourChip(a, "Custom", DmdColors.custom(a), "custom".equals(cur), new Runnable() { public void run() {
-                p.edit().putString("dmdPreset", "custom").apply(); again.run();
-            } }));
-            col.addView(f);
-            if ("custom".equals(cur)) {
-                col.addView(rgbCard(a, DmdColors.custom(a), new ColorPick() {
-                    public void pick(int c) { p.edit().putInt("dmdCustom", c).apply(); again.run(); }
-                }), fullWidth(a, 10));
-            }
-        } else if (mode == DmdColors.MODE_ROTATE) {
-            col.addView(header(a, "Colors to use"));
-            col.addView(text(a, "Tap to add or remove.", 13, MUTE, false));
-            final Set<String> set = DmdColors.rotateSet(a);
-            col.addView(swatches(a, set.toArray(new String[0]), new SwatchPick() {
-                public void pick(String id) {
-                    if (set.contains(id)) { if (set.size() > 1) set.remove(id); } else set.add(id);
-                    p.edit().putStringSet("dmdRotate", set).apply(); again.run();
-                }
-            }), fullWidth(a, 8));
-            LinearLayout c = card(a);
-            c.addView(switchRow(a, "New color every game", "Otherwise each table keeps its color.", DmdColors.rotateEachLaunch(a), new Toggle() {
-                public void set(boolean on) { p.edit().putBoolean("dmdRotateLaunch", on).apply(); again.run(); }
-            }));
-            col.addView(c, fullWidth(a, 10));
-        } else if (mode == DmdColors.MODE_SHADES) {
-            String sel = DmdColors.palette(a);
-            SwatchPick pick = new SwatchPick() { public void pick(String id) { p.edit().putString("dmdPalette", id).apply(); again.run(); } };
-            col.addView(fullColourList(a, sel, true, pick));
-        }
+        // colours: the shared chooser (same as in the game menu)
+        col.addView(header(a, "Color (default for all tables)"));
+        col.addView(DmdColorPicker.build(a, null, "", again));
 
         // movable DMD
         col.addView(header(a, "Movable DMD"));
@@ -243,6 +194,8 @@ public final class DmdPanel {
     }
 
     // ------------------------------------------------------------------ per-table card (TableActivity)
+    static boolean tableColorsOpen;
+
     public static View tableCard(final Activity a, final String base, final String rom, final Runnable changed) {
         LinearLayout c = card(a);
         DmdColors.Look l = DmdColors.resolve(a, base, rom);
@@ -270,19 +223,15 @@ public final class DmdPanel {
         final TextView open = text(a, "Choose a color for this table  ▾", 15, ACCENT, true);
         open.setMinHeight(px(a, 44));
         open.setGravity(Gravity.CENTER_VERTICAL);
-        open.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
-            boolean show = choices.getVisibility() != View.VISIBLE;
+        final Runnable showChoices = new Runnable() { public void run() {
+            boolean show = tableColorsOpen;
             choices.setVisibility(show ? View.VISIBLE : View.GONE);
             open.setText(show ? "Hide colors  ▴" : "Choose a color for this table  ▾");
-        } });
+            if (show && choices.getChildCount() == 0) choices.addView(DmdColorPicker.build(a, base, rom == null ? "" : rom, changed));
+        } };
+        open.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { tableColorsOpen = !tableColorsOpen; showChoices.run(); } });
+        showChoices.run();
         c.addView(open);
-        Ui.Flow f = new Ui.Flow(a);
-        for (final String[] p : DmdColors.PRESETS)
-            f.addView(colourChip(a, p[1], Color.parseColor(p[2]), ("preset:" + p[0]).equals(ov), new Runnable() { public void run() { DmdColors.setOverride(a, base, "preset:" + p[0]); changed.run(); } }));
-        choices.addView(f);
-        choices.addView(fullColourList(a, ov != null && ov.startsWith("palette:") ? ov.substring(8) : "", false, new SwatchPick() {
-            public void pick(String id) { DmdColors.setOverride(a, base, "palette:" + id); changed.run(); }
-        }));
         c.addView(choices);
         c.addView(divider(a), fullWidth(a, 8));
         Boolean tOv = overlayTable(a, base);

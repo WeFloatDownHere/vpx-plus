@@ -86,8 +86,8 @@ public final class HomeActivity extends Activity {
     /** Controller: D-pad moves between items, A opens, B goes back, L1 / R1 switch tabs. */
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
         if (ready() && Pad.screenKey(this, e,
-                new Runnable() { public void run() { show((tab + 4) % 5); } },
-                new Runnable() { public void run() { show((tab + 1) % 5); } })) return true;
+                new Runnable() { public void run() { padTab(-1); } },
+                new Runnable() { public void run() { padTab(1); } })) return true;
         return super.dispatchKeyEvent(e);
     }
 
@@ -119,7 +119,24 @@ public final class HomeActivity extends Activity {
         show(tab);
     }
 
+    /** Tabs in the order shown (index = the tab's number). */
+    static final int[] ORDER = {0, 1, 5, 2, 3, 4};
+    static final String[] NAMES = {"Tables", "Find", "DMD", "Transfer", "Settings", "Scores"};
+
+    /** L1 / R1: the next tab, with the controller ring on it. */
+    void padTab(int step) {
+        int pos = 0;
+        for (int i = 0; i < ORDER.length; i++) if (ORDER[i] == tab) pos = i;
+        focusTabAfter = true;
+        show(ORDER[(pos + step + ORDER.length) % ORDER.length]);
+    }
+
+    private boolean focusTabAfter;
+
     void show(int t) {
+        // keep the controller ring on the tab bar when it was there (tab chosen with the controller)
+        boolean navFocused = focusTabAfter || (nav.findFocus() != null && !nav.isInTouchMode());
+        focusTabAfter = false;
         if (transfer != null && t != 3) { transfer.stop(); transfer = null; }
         tab = t;
         Vpx.prefs(this).edit().putInt("tab", t).apply();
@@ -135,24 +152,30 @@ public final class HomeActivity extends Activity {
             case 1: content.addView(scroll(Catalog.build(this))); break;
             case 2: content.addView(scroll(DmdPanel.build(this, null))); break;
             case 3: transfer = new TransferPanel(this); content.addView(scroll(transfer.build())); break;
+            case 5: content.addView(scroll(HighScores.scoresTab(this))); break;
             default: content.addView(scroll(SettingsPanel.build(this))); break;
         }
         Pad.prepare(nav);
         Pad.prepare(content);
+        if (navFocused) {
+            for (int i = 0; i < ORDER.length; i++) if (ORDER[i] == t) {
+                final View tv = nav.getChildAt(i);
+                if (tv != null) tv.post(new Runnable() { public void run() { tv.requestFocusFromTouch(); } });
+            }
+        }
     }
 
     void buildNav() {
         nav.removeAllViews();
-        String[] names = {"Tables", "Find", "DMD", "Transfer", "Settings"};
-        for (int i = 0; i < names.length; i++) {
-            final int k = i;
-            TextView t = text(this, names[i], 14, i == tab ? ACCENT : MUTE, true);
+        for (int i = 0; i < ORDER.length; i++) {
+            final int k = ORDER[i];
+            TextView t = text(this, NAMES[k], 13, k == tab ? ACCENT : MUTE, true);
             t.setGravity(Gravity.CENTER);
             t.setMinHeight(px(this, 52));
-            if (i == tab) t.setBackground(round(alpha(ACCENT, 0x22), 0, px(this, 12), 0));
+            if (k == tab) t.setBackground(round(alpha(ACCENT, 0x22), 0, px(this, 12), 0));
             t.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { show(k); } });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-            lp.setMargins(px(this, 4), 0, px(this, 4), 0);
+            lp.setMargins(px(this, 2), 0, px(this, 2), 0);
             nav.addView(t, lp);
         }
     }
@@ -211,6 +234,7 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (RomUi.onResult(this, req, res, data)) return;
         if (req != REQ_FOLDER || res != RESULT_OK || data == null || data.getData() == null) return;
         File f = Vpx.treeUriToFile(data.getData());
         if (f == null) { toast(this, "That folder can't be used. Pick one on internal storage or an SD card."); return; }
@@ -307,7 +331,9 @@ public final class HomeActivity extends Activity {
             grid.setVerticalSpacing(px(HomeActivity.this, 10));
             grid.setPadding(0, px(HomeActivity.this, 12), 0, px(HomeActivity.this, 16));
             grid.setClipToPadding(false);
-            grid.setSelector(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            // controller: the grid moves a ring over one table at a time (never around the whole list)
+            grid.setSelector(Pad.selectorRing(HomeActivity.this));
+            grid.setDrawSelectorOnTop(true);
             adapter = new Adapter();
             grid.setAdapter(adapter);
             gridHolder.addView(grid);
@@ -384,8 +410,18 @@ public final class HomeActivity extends Activity {
             io.execute(new Runnable() { public void run() {
                 for (Vpx.Table t : todo) {
                     if (isFinishing()) return;
-                    Meta.scanRom(HomeActivity.this, t.vpx);
+                    final String r = Meta.scanRom(HomeActivity.this, t.vpx);
                     ui.post(new Runnable() { public void run() { adapter.notifyDataSetChanged(); } });
+                    // a newly added table: get its ROM from the player's source when that is on
+                    if (r != null && r.length() > 0 && RomFetch.enabled(HomeActivity.this) && Vpx.romZip(HomeActivity.this, r) == null)
+                        RomFetch.fetch(HomeActivity.this, r, null, new RomFetch.Done() { public void done(boolean ok, String m) {
+                            if (isFinishing()) return;
+                            toast(HomeActivity.this, m);
+                            Set<String> rs = new HashSet<String>(romSet);
+                            if (ok) rs.add(r.toLowerCase(Locale.US));
+                            romSet = rs;
+                            adapter.notifyDataSetChanged();
+                        } });
                 }
             } });
         }

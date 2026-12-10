@@ -246,7 +246,18 @@ public final class RomCheck {
      * table needs (or its parent), it is stored under that exact name, whatever the downloaded file was called.
      * Returns a message for the player. Call off the main thread.
      */
-    public static String importZip(Context c, Uri uri, String wantedRom) {
+    /** importZip's answer when the ROM is already installed as a different file: ask, then call again with overwrite. */
+    public static final String EXISTS = "EXISTS:";
+
+    public static String importZip(Context c, Uri uri, String wantedRom) { return importZip(c, uri, wantedRom, false); }
+
+    /**
+     * Copies a zip the player picked into the ROMs folder after checking it. The ROM it holds is recognised from its
+     * contents (PinMAME's list) and stored under that exact name, whatever the file was called. wantedRom (may be
+     * null) is the ROM a table asked for. Returns a message, or EXISTS + name when a different file already has
+     * that name (nothing is replaced without asking). Call off the main thread.
+     */
+    public static String importZip(Context c, Uri uri, String wantedRom, boolean overwrite) {
         File tmp = new File(c.getCacheDir(), "rom-import.zip");
         try {
             InputStream in = c.getContentResolver().openInputStream(uri);
@@ -258,15 +269,20 @@ public final class RomCheck {
             out.close();
             in.close();
             Set<Long> have = crcs(tmp, true);
-            if (have == null) return "That file isn't a working zip (or it is damaged). ROMs are .zip files; download it again.";
-            String name = identify(c, have, wantedRom);
+            if (have == null || have.isEmpty()) return "That file isn't a working zip (or it is damaged). ROMs are .zip files.";
+            String shown = displayName(c, uri);
+            String base = shown.toLowerCase(Locale.US).replaceAll("\\.zip$", "").replaceAll("\\s*\\(\\d+\\)$", "").trim();
+            String name = null;
+            if (wantedRom != null && wantedRom.length() > 0) name = identify(c, have, wantedRom);
+            if (name == null && known(c, base)) name = identify(c, have, base);
+            if (name == null) name = recognise(c, have);
+            String note = "";
             if (name == null) {
-                String shown = displayName(c, uri);
-                String base = shown.toLowerCase(Locale.US).replaceAll("\\.zip$", "").replaceAll("\\s*\\(\\d+\\)$", "");
-                if (!base.matches("[a-z0-9_\\-]{2,24}")) return "That zip doesn't contain the " + wantedRom + " ROM, and its name isn't a ROM name. Nothing was added.";
-                name = base;
-                if (!name.equals(wantedRom.toLowerCase(Locale.US)) && !name.equals(parentOf(c, wantedRom)))
+                if (wantedRom != null && wantedRom.length() > 0 && known(c, wantedRom))
                     return "That zip doesn't contain the " + wantedRom + " ROM (its files don't match). Nothing was added.";
+                if (!base.matches("[a-z0-9_\\-]{2,24}")) return "That zip isn't a ROM VPX Plus recognises, and its name isn't a ROM name. Nothing was added.";
+                name = base;
+                note = " (its contents couldn't be confirmed against PinMAME's list)";
             }
             File romsDir = Inbox.dest(c).roms;
             if (!romsDir.isDirectory() && !romsDir.mkdirs()) return "Can't create the ROMs folder.";
@@ -274,16 +290,52 @@ public final class RomCheck {
             if (dst == null) dst = new File(romsDir, name + ".zip");
             if (dst.isFile()) {
                 Set<Long> old = crcs(dst, false);
-                if (old != null && old.equals(have)) return name + ".zip is already in your ROMs folder (the same file).";
+                if (old != null && old.equals(have)) return name + ".zip is already installed (the same file).";
+                if (old != null && !overwrite) return EXISTS + name;
             }
             Importer.copy(new java.io.FileInputStream(tmp), dst);
-            return "Added " + name + ".zip to the ROMs folder.";
+            RomFetch.log(c, name, true, "Imported from " + shown + note + ".");
+            return "Added " + name + ".zip to the ROMs folder" + note + ".";
         } catch (Exception e) {
             return "Couldn't add the ROM: " + e.getMessage();
         } finally {
             //noinspection ResultOfMethodCallIgnored
             tmp.delete();
         }
+    }
+
+    private static Map<Long, List<String>> byFirst;
+
+    /** The ROM set a zip holds, recognised from its files alone (any ROM in PinMAME's list), or null. */
+    static synchronized String recognise(Context c, Set<Long> have) {
+        if (byFirst == null) {
+            byFirst = new HashMap<Long, List<String>>();
+            JSONObject d = db(c);
+            java.util.Iterator<String> it = d.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                Long f = firstCrc(c, k);
+                if (f == null) continue;
+                List<String> l = byFirst.get(f);
+                if (l == null) byFirst.put(f, l = new ArrayList<String>());
+                l.add(k);
+            }
+        }
+        String best = null;
+        int bestHits = -1;
+        for (Long crc : have) {
+            List<String> l = byFirst.get(crc);
+            if (l == null) continue;
+            for (String n : l) {
+                Map<String, Long> exp = expected(c, n);
+                if (exp == null) continue;
+                int hits = 0;
+                for (Long v : exp.values()) if (have.contains(v)) hits++;
+                boolean complete = hits == exp.size() || parentOf(c, n).length() > 0;
+                if (complete && hits > bestHits) { best = n; bestHits = hits; }
+            }
+        }
+        return best;
     }
 
     /** The ROM name whose expected files are all in have: the wanted one, its parent, or null. */
