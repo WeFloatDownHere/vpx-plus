@@ -178,7 +178,7 @@ public final class GameOverlay {
         scores.onGameEnded = new Runnable() { public void run() {
             if (sheet == null && serviceBar == null) toast("Game over. Menu ▸ Submit score to post it.");
         } };
-        hidden = prefs.getBoolean("ovHidden:" + table, false);
+        hidden = prefs.contains("ovHidden:" + table) ? prefs.getBoolean("ovHidden:" + table, false) : prefs.getBoolean("ovHiddenAll", false);
         locked = prefs.getBoolean("dmdLocked", false);
         unlit = prefs.getInt("dmdUnlit", 60);
         overlayEnabled = DmdPanel.overlayFor(a, table);
@@ -440,7 +440,8 @@ public final class GameOverlay {
                 return new float[]{Float.parseFloat(p[0]), Float.parseFloat(p[1]), Float.parseFloat(p[2])};
             } catch (Exception ignored) {}
         }
-        return orient().equals("land") ? new float[]{0.015f, 0.03f, 0.24f} : new float[]{0.02f, 0.02f, 0.38f};
+        // just below the top 10% of the screen, where the game's Credit and Extra Ball touch areas are
+        return orient().equals("land") ? new float[]{0.015f, 0.11f, 0.24f} : new float[]{0.02f, 0.105f, 0.38f};
     }
 
     private void saveLayout(boolean forAll) {
@@ -748,13 +749,20 @@ public final class GameOverlay {
         c.addView(banner, Ui.fullWidth(act, 8));
 
         menuBodyHolder = new FrameLayout(act);
-        c.addView(menuBodyHolder, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
+        hlp.rightMargin = -px(12); // reaches into the card's edge so the scroll bar sits out of the way
+        c.setClipToPadding(false);
+        c.addView(menuBodyHolder, hlp);
         fillMenuBody();
         return c;
     }
 
+    /** A part of the tab that stays put above the scrolling list (the DMD preview). */
+    private View pinned;
+
     private void fillMenuBody() {
         stopPreview();
+        pinned = null;
         menuBodyHolder.removeAllViews();
         ScrollView sv = new ScrollView(act);
         LinearLayout body = new LinearLayout(act);
@@ -767,8 +775,18 @@ public final class GameOverlay {
             case TAB_ALL: if ("controls".equals(settingsPage)) buildControlsPage(body); else buildSettingsTab(body); break;
             default: buildGameTab(body);
         }
+        // the scroll bar sits out at the card's right edge, clear of the controls
+        sv.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
+        sv.setPadding(0, 0, px(11), 0);
         sv.addView(body);
         menuScroll = sv;
+        if (pinned != null) {
+            LinearLayout stack = new LinearLayout(act);
+            stack.setOrientation(LinearLayout.VERTICAL);
+            stack.addView(pinned, Ui.fullWidth(act, 4));
+            stack.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+            menuBodyHolder.addView(stack, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else
         menuBodyHolder.addView(sv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         if (menuCard != null) Pad.prepare(menuCard);
         if (!keepPlace && hasPad()) body.post(new Runnable() { public void run() { Pad.focusFirst(menuBodyHolder); } });
@@ -951,8 +969,12 @@ public final class GameOverlay {
         };
         preview.setDots(dmd.dots());
         frame.addView(preview, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        b.addView(frame, Ui.fullWidth(act, 6));
-        b.addView(Ui.text(act, colourFrame ? "This table sends a full-color DMD (colorized ROM): it is shown as it is." : "Live preview of the colors below.", 12, Ui.FAINT, false));
+        // the preview stays at the top while the colours below scroll
+        LinearLayout pin = new LinearLayout(act);
+        pin.setOrientation(LinearLayout.VERTICAL);
+        pin.addView(frame);
+        pin.addView(Ui.text(act, colourFrame ? "This table sends a full-color DMD (colorized ROM): it is shown as it is." : "Live preview: moving colours move here too.", 12, Ui.FAINT, false));
+        pinned = pin;
         preview.post(previewTick);
 
         section(b, "Color (for this table)");
@@ -1009,7 +1031,8 @@ public final class GameOverlay {
         b.addView(Ui.toggleRow(act, "Show the DMD", null, !hidden, new Ui.ToggleListener() {
             public void set(boolean on) {
                 hidden = !on;
-                prefs.edit().putBoolean("ovHidden:" + table, hidden).apply();
+                // remembered for this table and as the choice for tables not set yet
+                prefs.edit().putBoolean("ovHidden:" + table, hidden).putBoolean("ovHiddenAll", hidden).apply();
                 dmd.setVisibility(!hidden && gotFrame && revealed ? View.VISIBLE : View.GONE);
                 if (!hidden) ui.post(revealCheck);
                 syncTableDmd();

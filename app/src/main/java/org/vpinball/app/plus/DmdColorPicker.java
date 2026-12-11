@@ -28,14 +28,18 @@ import java.util.Set;
 public final class DmdColorPicker {
     private DmdColorPicker() {}
 
-    static final int G_PACK = 0, G_SOLID = 1, G_TWO = 2, G_SHADED = 3, G_ANIM = 4;
-    static final String[] GROUP_NAMES = {"Color pack", "Solid", "Two-tone", "Shaded", "Animated"};
+    static final int G_PACK = 0, G_SOLID = 1, G_TWO = 2, G_SHADED = 3, G_ANIM = 4, G_GRAD = 5, G_FULL = 6;
+    static final String[] GROUP_NAMES = {"Color pack", "Solid", "Two-tone", "Shaded", "Animated", "Gradients", "Full color"};
+    /** The order the groups are shown in. */
+    static final int[] GROUP_ORDER = {G_PACK, G_SOLID, G_TWO, G_SHADED, G_GRAD, G_ANIM, G_FULL};
     static final String[] GROUP_ABOUT = {
         "The colors this table's color pack was made with, scene by scene.",
         "One color, like a real single-color DMD.",
         "Softer parts in one color, the brightest parts in another.",
         "Each brightness level gets its own color, for a hand-colored look.",
-        "Moving colors and gradients across the display."};
+        "Colors that keep moving across the display (the preview above moves too).",
+        "Still color gradients across or down the display.",
+        "Made to look like a colorized DMD: dim parts deep blue, brighter parts green, yellow and white."};
 
     private static final int[] lastGroup = {-1, -1};
 
@@ -58,8 +62,8 @@ public final class DmdColorPicker {
 
         // group selector
         Ui.Flow seg = new Ui.Flow(a);
-        for (int i = pack ? 0 : 1; i < GROUP_NAMES.length; i++) {
-            final int k = i;
+        for (int oi = pack ? 0 : 1; oi < GROUP_ORDER.length; oi++) {
+            final int i = GROUP_ORDER[oi], k = i;
             boolean holdsCurrent = groupOf(cur) == i;
             seg.addView(Ui.chip(a, GROUP_NAMES[i] + (holdsCurrent ? " ●" : ""), group == i, new Runnable() { public void run() {
                 lastGroup[table ? 1 : 0] = k;
@@ -98,7 +102,10 @@ public final class DmdColorPicker {
                 for (String[] p : DmdColors.PALETTES) tiles.addView(tile(a, p[1], lookOf(a, "palette:" + p[0]), cur.equals("palette:" + p[0]), "palette:" + p[0], pick, animated));
                 break;
             default:
-                for (String[] e : DmdColors.EFFECTS) tiles.addView(tile(a, e[1] + ("1".equals(e[3]) ? "  (moves)" : ""), lookOf(a, "palette:" + e[0]), cur.equals("palette:" + e[0]), "palette:" + e[0], pick, animated));
+                for (String[] e : DmdColors.EFFECTS) {
+                    if (effectGroup(e) != group) continue;
+                    tiles.addView(tile(a, e[1] + (group == G_FULL && "1".equals(e[3]) ? "  (moves)" : ""), lookOf(a, "palette:" + e[0]), cur.equals("palette:" + e[0]), "palette:" + e[0], pick, animated));
+                }
         }
         col.addView(tiles, Ui.fullWidth(a, 4));
 
@@ -161,12 +168,17 @@ public final class DmdColorPicker {
         }
     }
 
+    static int effectGroup(String[] e) {
+        if (DmdColors.isFullColorDmd(e)) return G_FULL;
+        return "1".equals(e[3]) ? G_ANIM : G_GRAD;
+    }
+
     static int groupOf(String choice) {
         if (choice.equals("pack")) return G_PACK;
         if (choice.startsWith("palette:")) {
             String id = choice.substring(8);
             if (DmdColors.twoToneById(id) != null) return G_TWO;
-            if (DmdColors.effectById(id) != null) return G_ANIM;
+            if (DmdColors.effectById(id) != null) return effectGroup(DmdColors.effectById(id));
             return G_SHADED;
         }
         return G_SOLID;

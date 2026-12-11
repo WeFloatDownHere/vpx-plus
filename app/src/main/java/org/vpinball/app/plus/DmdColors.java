@@ -103,7 +103,25 @@ public final class DmdColors {
         {"fx-prism", "Prism", "d", "1", "#FF2A2A", "#FFF02A", "#2AC8FF", "#FF2AD4"},
         {"fx-cycle", "Color cycle", "t", "1", "#FF2A2A", "#FFF02A", "#38FF5C", "#2AC8FF", "#FF2AD4", "#FF2A2A"},
         {"fx-candy", "Candy stripes", "x", "0", "#FF4FA0", "#FFF6A8", "#00C2C7", "#FF4FA0"},
+        {"fx-ice-down", "Ice", "y", "0", "#FFFFFF", "#A8E6FF", "#3A8DFF", "#2445B8"},
+        {"fx-toxic-down", "Toxic", "y", "0", "#F2FF6A", "#7CFF3D", "#13B35A", "#06603A"},
+        {"fx-gold-down", "Gold", "y", "0", "#FFF7C2", "#FFD54A", "#E89B0C", "#8F5600"},
+        {"fx-dusk-across", "Dusk", "x", "0", "#2AC8FF", "#8A5CFF", "#FF4FA0", "#FF9A1F"},
+        // moving
+        {"fx-fire-flicker", "Fire flicker", "y", "1", "#FFF06A", "#FF9A1F", "#FF3D00", "#FF9A1F", "#FFF06A"},
+        {"fx-ocean-wave", "Ocean wave", "x", "1", "#C8F7FF", "#00B3FF", "#0057B8", "#00B3FF", "#C8F7FF"},
+        {"fx-neon-pulse", "Neon pulse", "t", "1", "#FF2BD6", "#B04CFF", "#2AC8FF", "#B04CFF", "#FF2BD6"},
+        {"fx-sunset-sweep", "Sunset sweep", "d", "1", "#FFE38A", "#FF7A2E", "#FF2E6B", "#8A2BE2", "#FF2E6B", "#FF7A2E", "#FFE38A"},
+        // like a colorized DMD: each brightness level its own colour, from deep to bright ("l" = by level)
+        {"fx-cdmd-classic", "Color DMD", "l", "0", "#1A1080", "#1E5BFF", "#00C2D4", "#3CDC4A", "#FFD21F", "#FF7A1F", "#FFFFFF"},
+        {"fx-cdmd-warm", "Color DMD: warm", "l", "0", "#3A0A5A", "#B0124A", "#FF3D1F", "#FF9A1F", "#FFE45A", "#FFFFFF"},
+        {"fx-cdmd-cool", "Color DMD: cool", "l", "0", "#0A1450", "#1E4BD8", "#16A6E0", "#33E0C0", "#B8FFE8", "#FFFFFF"},
+        {"fx-cdmd-comic", "Color DMD: comic", "l", "0", "#202020", "#D81E1E", "#1E6BD8", "#2FB82F", "#FFD21F", "#FFFFFF"},
+        {"fx-cdmd-shimmer", "Color DMD: shimmer", "l", "1", "#1E5BFF", "#00C2D4", "#3CDC4A", "#FFD21F", "#FF7A1F", "#FF2AD4", "#1E5BFF"},
     };
+
+    /** Effects by kind, for the colour chooser: gradients that stay still, moving ones, and colorized-DMD styles. */
+    public static boolean isFullColorDmd(String[] e) { return e != null && "l".equals(e[2]); }
 
     static SharedPreferences prefs(Context c) { return Vpx.prefs(c); }
 
@@ -314,6 +332,18 @@ public final class DmdColors {
         String axis = l.effect[2];
         float phase = l.animated() ? (timeMs % 6000) / 6000f : 0f;
         float unlit = unlitPct / 100f * 0.12f;
+        if (axis.equals("l")) {
+            // colorized look: the colour follows the brightness of each dot (and drifts across when it moves)
+            boolean an = l.animated();
+            int dark = scale(s[0], Math.max(0.02f, unlit));
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+                int v = lv[y * w + x];
+                if (v == 0) { out[y * w + x] = dark; continue; }
+                float pos = (v - 1) / 14f;
+                out[y * w + x] = an ? gradient(s, pos * 0.6f + phase + x / (float) Math.max(1, w) * 0.4f, true) : gradient(s, pos, false);
+            }
+            return;
+        }
         // precompute per column/row/diagonal colour
         int span = axis.equals("y") ? h : axis.equals("d") ? w + h : axis.equals("t") ? 1 : w;
         int[] base = new int[Math.max(1, span)];

@@ -256,11 +256,17 @@ public final class DmdPanel {
             col.addView(header(a, "Full color"));
             col.addView(paletteRow(a, new String[]{"auto", "Surprise me: a different one per table", "#FF2A2A", "#FFF02A", "#38FF5C", "#2AC8FF", "#FF2AD4"}, 2, "auto".equals(selected), null, pick), fullWidth(a, 8));
         }
-        TextView h1 = text(a, "Effects", 15, MUTE, true);
-        h1.setPadding(px(a, 4), px(a, 14), 0, px(a, 2));
-        col.addView(h1);
-        for (String[] e : DmdColors.EFFECTS)
-            col.addView(paletteRow(a, e, 4, e[0].equals(selected), "1".equals(e[3]) ? "Moves" : null, pick), fullWidth(a, 8));
+        String[] heads = {"Animated", "Gradients", "Full color (like a colorized DMD)"};
+        for (int k = 0; k < 3; k++) {
+            TextView h1 = text(a, heads[k], 15, MUTE, true);
+            h1.setPadding(px(a, 4), px(a, 14), 0, px(a, 2));
+            col.addView(h1);
+            for (String[] e : DmdColors.EFFECTS) {
+                int grp = DmdColorPicker.effectGroup(e);
+                if (grp != (k == 0 ? DmdColorPicker.G_ANIM : k == 1 ? DmdColorPicker.G_GRAD : DmdColorPicker.G_FULL)) continue;
+                col.addView(paletteRow(a, e, 4, e[0].equals(selected), "1".equals(e[3]) ? "Moves" : null, pick), fullWidth(a, 8));
+            }
+        }
         TextView h2 = text(a, "Shaded palettes", 15, MUTE, true);
         h2.setPadding(px(a, 4), px(a, 14), 0, px(a, 2));
         col.addView(h2);
