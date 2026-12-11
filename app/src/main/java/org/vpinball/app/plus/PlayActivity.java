@@ -4,6 +4,8 @@ import android.graphics.Color;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
+import java.util.List;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
@@ -52,18 +54,30 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
                     new android.window.OnBackInvokedCallback() { public void onBackInvoked() { if (overlay != null) overlay.openMenuFromBack(); } });
         }
         showLoading();
-        // a ROM that has never run here starts with empty machine memory (factory setup)
-        try {
-            Vpx.Table t = null;
-            for (Vpx.Table x : Vpx.listTables(this)) if (x.base.equals(table)) { t = x; break; }
-            String rom = t != null ? Meta.cachedRom(this, t.vpx) : null;
-            if (rom != null && overlay != null) overlay.setFirstBoot(!Vpx.hasNvram(this, rom));
-        } catch (Throwable ignored) {}
         try { org.vpinball.app.jni.VPlusJNI.SetHideTableDmd(false); } catch (Throwable ignored) {}
-        // let SDL create its surface before the table starts loading
-        ui.postDelayed(new Runnable() { public void run() {
-            if (path != null && !closed) Engine.play(path);
-        } }, 1200);
+        // A ROM that has never run here is set up first (its own memory, volume, Free Play), then the table starts.
+        final android.content.Context ctx = this;
+        new Thread(new Runnable() { public void run() {
+            List<String> roms = null;
+            try {
+                java.io.File vpx = Vpx.tableFile(ctx, table);
+                roms = vpx == null ? null : Meta.cachedRoms(ctx, vpx);
+                boolean any = false;
+                if (roms != null) for (String r : roms) any |= MachineSetup.needed(ctx, r);
+                if (any) {
+                    ui.post(new Runnable() { public void run() { if (loadingText != null) loadingText.setText("Setting up the machine (first time only)…"); } });
+                    SystemClock.sleep(600); // let SDL settle
+                    String log = MachineSetup.run(ctx, roms);
+                    android.util.Log.i("VPXPlus", "machine setup:\n" + log);
+                }
+            } catch (Throwable ignored) {}
+            final boolean stillNew = roms != null && !roms.isEmpty() && !Vpx.hasNvram(ctx, roms.get(0));
+            ui.postDelayed(new Runnable() { public void run() {
+                if (overlay != null) overlay.setFirstBoot(stillNew);
+                if (loadingText != null) loadingText.setText("Loading");
+                if (path != null && !closed) Engine.play(path);
+            } }, 600);
+        } }, "MachineSetup").start();
     }
 
     private void showLoading() {

@@ -380,7 +380,17 @@ JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_SetLight(JNIEnv*, jcla
       case 4: r->m_sceneLighting.SetUserLightLevel(value); break;
       case 5: r->m_sceneLighting.SetLatitude(value); break;
       case 6: r->m_sceneLighting.SetLongitude(value); break;
-      case 7: if (p->m_pininput.m_nudgeHandler) p->m_pininput.m_nudgeHandler->SetKeyboardNudgeStrength(value); return;
+      case 7:
+         // one strength for every way of nudging: touch / keys and the controller's stick
+         if (p->m_pininput.m_nudgeHandler)
+         {
+            auto* nh = p->m_pininput.m_nudgeHandler.get();
+            nh->SetKeyboardNudgeStrength(value);
+            for (int i = 0; i < nh->GetSensorCount(); i++)
+               if (nh->GetSensor(i))
+                  nh->GetSensor(i)->SetStrengthScale(value);
+         }
+         return;
       default: return;
       }
       if (s_staticPrepassOff.exchange(1) == 0)
@@ -413,6 +423,56 @@ JNIEXPORT jboolean JNICALL Java_org_vpinball_app_jni_VPlusJNI_GetLight(JNIEnv* e
    if (ok)
       env->SetFloatArrayRegion(out, 0, 8, v);
    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+// First use of a ROM: runs it on its own (no table, no input) for a few seconds so the machine initialises its memory
+// and PinMAME writes a valid .nv when it stops. Then the app adjusts that file (volume, Free Play). path ends in '/'.
+// Returns 0 when done, a negative value when libpinmame isn't there or the ROM didn't start.
+struct VPlusPinmameConfig
+{
+   int audioFormat;
+   int sampleRate;
+   char vpmPath[512];
+   void* callbacks[12];
+};
+typedef void (*PmSetConfigFn)(const VPlusPinmameConfig*);
+typedef int (*PmRunFn)(const char*);
+typedef int (*PmIntFn)();
+typedef void (*PmVoidFn)();
+typedef void (*PmSetIntFn)(int);
+JNIEXPORT jint JNICALL Java_org_vpinball_app_jni_VPlusJNI_PrepareMachine(JNIEnv* env, jclass, jstring jrom, jstring jpath, jint runMs)
+{
+   void* h = dlopen("libpinmame.so", RTLD_NOW | RTLD_NOLOAD);
+   if (!h) h = dlopen("libpinmame.so", RTLD_NOW);
+   if (!h) return -1;
+   auto setConfig = (PmSetConfigFn)dlsym(h, "PinmameSetConfig");
+   auto run = (PmRunFn)dlsym(h, "PinmameRun");
+   auto isRunning = (PmIntFn)dlsym(h, "PinmameIsRunning");
+   auto stop = (PmVoidFn)dlsym(h, "PinmameStop");
+   auto handleKeyboard = (PmSetIntFn)dlsym(h, "PinmameSetHandleKeyboard");
+   if (!setConfig || !run || !isRunning || !stop) return -2;
+   if (isRunning()) return -3; // a table is running: never touch it
+   const char* rom = env->GetStringUTFChars(jrom, nullptr);
+   const char* path = env->GetStringUTFChars(jpath, nullptr);
+   static VPlusPinmameConfig cfg;
+   memset(&cfg, 0, sizeof(cfg));
+   cfg.audioFormat = 0;
+   cfg.sampleRate = 48000;
+   strncpy(cfg.vpmPath, path, sizeof(cfg.vpmPath) - 1);
+   setConfig(&cfg);
+   if (handleKeyboard) handleKeyboard(0);
+   const int status = run(rom);
+   PLOGI << "VPX Plus machine setup: " << rom << " start status " << status;
+   env->ReleaseStringUTFChars(jrom, rom);
+   env->ReleaseStringUTFChars(jpath, path);
+   if (status != 0) return -10 - status;
+   for (int i = 0; i < 60 && !isRunning(); i++) SDL_Delay(50);
+   if (!isRunning()) return -4;
+   SDL_Delay(runMs);
+   stop();
+   for (int i = 0; i < 100 && isRunning(); i++) SDL_Delay(50);
+   PLOGI << "VPX Plus machine setup done";
+   return 0;
 }
 
 // Game sound volume, 0..100. which: 0 backglass (ROM / music), 1 playfield (mechanical sounds). Applied live and saved.

@@ -144,14 +144,12 @@ public final class RomUi {
     static void intro(final Activity a, final List<String> missing, final Runnable ready) {
         Vpx.prefs(a).edit().putBoolean("romIntroSeen", true).apply();
         Ui.popup(a, "This table needs a ROM",
-                "Most real pinball machines from the late 1970s on are run by a small computer. A ROM is a copy of that machine's "
-                        + "program. VPX Plus runs it, so the table plays, sounds and scores exactly like the real machine. Each machine "
-                        + "needs its own ROM, a .zip file (this one needs " + names(missing) + ").\n\n"
-                        + "VPX Plus doesn't include ROMs. You can add a ROM file you have, or set up automatic downloads from a source you choose.",
+                "This table is a real machine, and real machines run a program from a chip called a ROM. This one needs "
+                        + names(missing) + ".\n\nVPX Plus doesn't include ROMs. Add the file if you have it, or set up automatic downloads from a source you choose.",
                 null,
                 "Add ROM file", new Runnable() { public void run() { pickZip(a, missing.get(0), new Runnable() { public void run() { ensure(a, missing, ready); } }); } },
                 "Set up downloads", new Runnable() { public void run() { openSettings(a); } },
-                "Not now", null);
+                "What's a ROM?", new Runnable() { public void run() { explain(a); } });
     }
 
     // ------------------------------------------------------------------ Settings ▸ ROM management
@@ -171,10 +169,12 @@ public final class RomUi {
                                     RomFetch.setAccepted(a);
                                     RomFetch.setEnabled(a, true);
                                     if (refresh != null) refresh.run();
+                                    RomFetch.fetchMissingForLibrary(a, new RomFetch.Done() { public void done(boolean ok, String m) { if (!a.isFinishing()) Ui.toast(a, m); } });
                                 } }, "Cancel", new Runnable() { public void run() { if (refresh != null) refresh.run(); } });
                         return;
                     }
                     RomFetch.setEnabled(a, on);
+                    if (on) RomFetch.fetchMissingForLibrary(a, new RomFetch.Done() { public void done(boolean ok, String m) { if (!a.isFinishing()) Ui.toast(a, m); } });
                 } }));
 
         box.addView(Ui.text(a, "Your ROM sources", 15, Ui.INK, true), Ui.fullWidth(a, 12));
@@ -204,8 +204,9 @@ public final class RomUi {
         box.addView(Ui.button(a, "Add source", true, new Runnable() { public void run() {
             String err = RomFetch.addSource(a, url.getText().toString());
             if (err != null) { Ui.toast(a, err); return; }
-            Ui.toast(a, "Source added");
+            Ui.toast(a, "Source added. Getting any ROMs your tables are missing…");
             refresh.run();
+            RomFetch.fetchMissingForLibrary(a, new RomFetch.Done() { public void done(boolean ok, String m) { if (!a.isFinishing()) Ui.toast(a, m); } });
         } }), Ui.fullWidth(a, 6));
 
         box.addView(Ui.divider(a), Ui.fullWidth(a, 12));
@@ -219,13 +220,50 @@ public final class RomUi {
         box.addView(Ui.button(a, "Download and import history", false, new Runnable() { public void run() {
             Ui.popup(a, "ROM history", RomFetch.logText(a), null, "OK", null);
         } }), Ui.fullWidth(a, 8));
-        box.addView(Ui.button(a, "What's a ROM?", false, new Runnable() { public void run() {
-            Ui.popup(a, "What's a ROM?", "Most real pinball machines from the late 1970s on are run by a small computer. A ROM is a copy of that machine's program. "
-                    + "VPX Plus runs it so the table plays, sounds and scores exactly like the real machine. Each machine needs its own ROM, a .zip file "
-                    + "named after it (for example afm_113b.zip), kept zipped in the ROMs folder. Older electro-mechanical tables and many original "
-                    + "tables need no ROM.", null, "OK", null);
-        } }), Ui.fullWidth(a, 8));
+        box.addView(Ui.button(a, "What's a ROM?", false, new Runnable() { public void run() { explain(a); } }), Ui.fullWidth(a, 8));
         return box;
+    }
+
+    /** "What's a ROM?": short, with a picture of a ROM chip. */
+    public static void explain(Activity a) {
+        LinearLayout b = new LinearLayout(a);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.addView(new RomChipView(a), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.px(a, 110)));
+        b.addView(Ui.text(a, "Real pinball machines from about 1977 on have a little computer inside. Its program lives on chips like this one: the ROM.", 15, Ui.INK, false), Ui.fullWidth(a, 10));
+        b.addView(Ui.text(a, "VPX Plus runs a copy of that program, so the table plays, talks and keeps score exactly like the real machine.", 14, Ui.MUTE, false), Ui.fullWidth(a, 8));
+        b.addView(Ui.text(a, "• Each machine has its own ROM file, a .zip named after it (like afm_113b.zip).\n• Keep it zipped, in the ROMs folder.\n• Older electro-mechanical tables and many original tables don't need one.", 14, Ui.MUTE, false), Ui.fullWidth(a, 8));
+        Ui.popup(a, "What's a ROM?", null, b, "Got it", null);
+    }
+
+    /** A drawn ROM chip (a black chip with legs and a label), for the explanation. */
+    static final class RomChipView extends View {
+        final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        RomChipView(android.content.Context c) { super(c); }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth(), h = getHeight(), cw = Math.min(w * 0.7f, h * 2.4f), ch = h * 0.52f;
+            float x = (w - cw) / 2, y = (h - ch) / 2;
+            p.setColor(0xFFB8BEC8);
+            int legs = 14;
+            for (int i = 0; i < legs; i++) {
+                float lx = x + cw * (i + 0.5f) / legs - cw / legs * 0.18f;
+                c.drawRect(lx, y - h * 0.16f, lx + cw / legs * 0.36f, y + 2, p);
+                c.drawRect(lx, y + ch - 2, lx + cw / legs * 0.36f, y + ch + h * 0.16f, p);
+            }
+            p.setColor(0xFF1C1C20);
+            c.drawRoundRect(x, y, x + cw, y + ch, 6, 6, p);
+            p.setColor(0xFF34343A);
+            c.drawCircle(x + ch * 0.22f, y + ch * 0.5f, ch * 0.12f, p);
+            p.setColor(0xFFF2EFE4);
+            c.drawRoundRect(x + cw * 0.22f, y + ch * 0.2f, x + cw * 0.92f, y + ch * 0.8f, 4, 4, p);
+            p.setColor(0xFF222222);
+            p.setTextSize(ch * 0.26f);
+            p.setFakeBoldText(true);
+            p.setTextAlign(android.graphics.Paint.Align.CENTER);
+            c.drawText("GAME ROM  U6", x + cw * 0.57f, y + ch * 0.47f, p);
+            p.setFakeBoldText(false);
+            p.setTextSize(ch * 0.18f);
+            c.drawText("L-1  ©", x + cw * 0.57f, y + ch * 0.7f, p);
+        }
     }
 
     static void test(final Activity a, final String source) {

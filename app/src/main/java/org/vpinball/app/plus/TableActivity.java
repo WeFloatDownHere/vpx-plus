@@ -260,6 +260,13 @@ public final class TableActivity extends Activity {
         // reset
         LinearLayout danger = new LinearLayout(this);
         danger.setOrientation(LinearLayout.VERTICAL);
+        if (roms != null && !roms.isEmpty()) danger.addView(button(this, "Reset this machine", false, new Runnable() { public void run() {
+            Ui.confirm(TableActivity.this, "Reset this machine?", "Clears the machine's memory (its settings, credits and its own high-score table) and sets it up fresh the next time you play: straight into attract mode, volume 25. Your submitted scores are kept.", "Reset", new Runnable() { public void run() {
+                boolean any = false;
+                for (String r : roms) any |= MachineSetup.reset(TableActivity.this, r);
+                toast(TableActivity.this, any ? "Machine reset. It's set up again when you press Play." : "Nothing to reset yet.");
+            } });
+        } }), fullWidth(this, 8));
         danger.addView(button(this, "Remove or delete this table…", false, new Runnable() { public void run() {
             TableActions.remove(TableActivity.this, table, new Runnable() { public void run() { finish(); } });
         } }), fullWidth(this, 8));

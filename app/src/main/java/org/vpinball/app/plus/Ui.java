@@ -50,10 +50,18 @@ public final class Ui {
         Object[] t = THEMES[themeIndex(c)];
         BG = (Integer) t[1]; SURFACE = (Integer) t[2]; SURFACE2 = (Integer) t[3]; EDGE = (Integer) t[4];
         INK = (Integer) t[5]; MUTE = (Integer) t[6]; FAINT = (Integer) t[7]; ACCENT = (Integer) t[8]; ACCENT_INK = (Integer) t[9];
+        // the controller ring (and hold-to-choose bar): the accent's opposite colour, bright, so it always stands out
+        float[] hsv = new float[3];
+        android.graphics.Color.colorToHSV(ACCENT, hsv);
+        hsv[0] = (hsv[0] + 180f) % 360f;
+        hsv[1] = Math.max(0.65f, hsv[1]);
+        hsv[2] = 1f;
+        Pad.RING = android.graphics.Color.HSVToColor(hsv);
     }
 
     /** In-game menu opacity, 10..100 (%). */
-    public static int menuOpacity(Context c) { return Math.max(10, Math.min(100, Vpx.prefs(c).getInt("menuOpacity", 94))); }
+    /** The game menu's background opacity, 0..100 (only the background: text and controls stay solid). */
+    public static int menuOpacity(Context c) { return Math.max(0, Math.min(100, Vpx.prefs(c).getInt("menuOpacity2", 20))); }
 
     public static int withAlpha(int color, int pct) { return (color & 0x00FFFFFF) | (Math.round(255 * pct / 100f) << 24); }
 

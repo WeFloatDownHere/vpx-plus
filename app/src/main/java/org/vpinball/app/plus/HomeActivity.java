@@ -57,6 +57,7 @@ public final class HomeActivity extends Activity {
         Ui.applyTheme(this);
         super.onCreate(b);
         ScoreBackup.restoreFromFile(this);
+        getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener(keepTabFocus);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(SURFACE);
         LinearLayout rootL = new LinearLayout(this);
@@ -92,6 +93,9 @@ public final class HomeActivity extends Activity {
 
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
         if (Pad.isPadKey(e)) Pad.padUsed(this);
+        int kc = e.getKeyCode();
+        if (kc == android.view.KeyEvent.KEYCODE_DPAD_UP || kc == android.view.KeyEvent.KEYCODE_DPAD_DOWN || kc == android.view.KeyEvent.KEYCODE_DPAD_LEFT
+                || kc == android.view.KeyEvent.KEYCODE_DPAD_RIGHT || kc == android.view.KeyEvent.KEYCODE_BUTTON_A) pendingTabFocus = -1;
         if (ready() && Pad.screenKey(this, e,
                 new Runnable() { public void run() { padTab(-1); } },
                 new Runnable() { public void run() { padTab(1); } })) return true;
@@ -139,12 +143,29 @@ public final class HomeActivity extends Activity {
     }
 
     private boolean focusTabAfter;
+    /** After switching tabs with the controller, the ring stays on that tab even while the tab's content loads. */
+    private int pendingTabFocus = -1;
+    private long pendingTabUntil;
+    private final android.view.ViewTreeObserver.OnGlobalFocusChangeListener keepTabFocus = new android.view.ViewTreeObserver.OnGlobalFocusChangeListener() {
+        public void onGlobalFocusChanged(View oldF, View newF) {
+            if (pendingTabFocus < 0 || newF == null || android.os.SystemClock.uptimeMillis() > pendingTabUntil) return;
+            for (Object p = newF; p instanceof View; p = ((View) p).getParent()) if (p == nav) return;
+            for (int i = 0; i < ORDER.length; i++) if (ORDER[i] == pendingTabFocus) {
+                final View tv = nav.getChildAt(i);
+                if (tv != null) tv.post(new Runnable() { public void run() { tv.requestFocusFromTouch(); } });
+            }
+        }
+    };
 
     void show(int t) {
         // keep the controller ring on the tab bar when it was there (tab chosen with the controller)
         boolean navFocused = focusTabAfter || (nav.findFocus() != null && !nav.isInTouchMode());
         focusTabAfter = false;
         if (transfer != null && t != 3) { transfer.stop(); transfer = null; }
+        // the same tab rebuilt (a setting changed): stay where the player was
+        int keepY = -1;
+        if (t == tab && content.getChildCount() > 0 && content.getChildAt(0) instanceof android.widget.ScrollView)
+            keepY = content.getChildAt(0).getScrollY();
         tab = t;
         Vpx.prefs(this).edit().putInt("tab", t).apply();
         buildNav();
@@ -164,7 +185,21 @@ public final class HomeActivity extends Activity {
         }
         Pad.prepare(nav);
         Pad.prepare(content);
+        if (keepY > 0 && content.getChildAt(0) instanceof android.widget.ScrollView) {
+            final android.widget.ScrollView sv = (android.widget.ScrollView) content.getChildAt(0);
+            final int y = keepY;
+            sv.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                int tries;
+                public boolean onPreDraw() {
+                    sv.scrollTo(0, y);
+                    if (sv.getScrollY() == y || ++tries > 8) sv.getViewTreeObserver().removeOnPreDrawListener(this);
+                    return true;
+                }
+            });
+        }
         if (navFocused) {
+            pendingTabFocus = t;
+            pendingTabUntil = android.os.SystemClock.uptimeMillis() + 5000;
             for (int i = 0; i < ORDER.length; i++) if (ORDER[i] == t) {
                 final View tv = nav.getChildAt(i);
                 if (tv != null) tv.post(new Runnable() { public void run() { tv.requestFocusFromTouch(); } });
@@ -339,7 +374,8 @@ public final class HomeActivity extends Activity {
             grid.setPadding(0, px(HomeActivity.this, 12), 0, px(HomeActivity.this, 16));
             grid.setClipToPadding(false);
             // controller: the grid moves a ring over one table at a time (never around the whole list)
-            grid.setSelector(Pad.selectorRing(HomeActivity.this));
+            grid.setSelector(Pad.selectorRing(HomeActivity.this, grid));
+            grid.setOnFocusChangeListener(new View.OnFocusChangeListener() { public void onFocusChange(View v, boolean f) { v.invalidate(); } });
             grid.setDrawSelectorOnTop(true);
             adapter = new Adapter();
             grid.setAdapter(adapter);

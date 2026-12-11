@@ -38,9 +38,6 @@ public final class SettingsPanel {
         lk.setPadding(px(a, 14), px(a, 12), px(a, 14), px(a, 12));
         lk.addView(text(a, "Color scheme (whole app and the game menu)", 15, INK, false));
         lk.addView(GameOverlay.themePicker(a, new Runnable() { public void run() { Ui.applyTheme(a); a.recreate(); } }), fullWidth(a, 8));
-        lk.addView(DmdPanel.sliderRow(a, "Game menu opacity", "Lower lets you see the table through the menu", Ui.menuOpacity(a), 10, 100, new DmdPanel.IntPick() {
-            public void pick(int v) { Vpx.prefs(a).edit().putInt("menuOpacity", v).apply(); }
-        }));
         col.addView(lk);
 
         // quality + orientation

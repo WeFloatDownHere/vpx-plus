@@ -157,9 +157,9 @@ public final class PadDiagram extends View {
             if (!lit[i]) continue;
             float x = ix + at[i][0] * iw, y = iy + at[i][1] * ih, r = at[i][2] * iw;
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0x66FFD740);
+            p.setColor((Pad.RING & 0x00FFFFFF) | 0x66000000);
             c.drawCircle(x, y, r * 1.35f, p);
-            p.setColor(0xCCFFD740);
+            p.setColor((Pad.RING & 0x00FFFFFF) | 0xCC000000);
             c.drawCircle(x, y, r * 0.8f, p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(Math.max(2, 0.35f * u));

@@ -327,6 +327,38 @@ public final class RomFetch {
         return null;
     }
 
+    /**
+     * Gets every ROM any table in the library is missing (and the parent sets they need), one after another, in
+     * the background. Used when a source is added or downloads are turned on. done gets a summary.
+     */
+    public static void fetchMissingForLibrary(final Context c, final Done done) {
+        if (!enabled(c)) return;
+        new Thread(new Runnable() { public void run() {
+            java.util.LinkedHashSet<String> want = new java.util.LinkedHashSet<String>();
+            for (Vpx.Table t : Vpx.listTables(c)) {
+                java.util.List<String> roms = Meta.cachedRoms(c, t.vpx);
+                if (roms == null) roms = Meta.scanRoms(c, t.vpx);
+                if (roms != null) for (String r : roms) if (Vpx.romZip(c, r) == null) want.add(r.toLowerCase(Locale.US));
+            }
+            int got = 0, failed = 0;
+            java.util.List<String> queue = new java.util.ArrayList<String>(want);
+            for (int i = 0; i < queue.size(); i++) {
+                String rom = queue.get(i);
+                if (Vpx.romZip(c, rom) != null) continue;
+                try {
+                    String err = downloadAndInstall(c, rom, null, true);
+                    if (err == null) {
+                        got++;
+                        log(c, rom, true, "Downloaded for your library.");
+                        RomCheck.Result res = RomCheck.check(c, rom);
+                        if (res.status == RomCheck.PARENT_MISSING && !queue.contains(res.parent)) queue.add(res.parent);
+                    } else { failed++; log(c, rom, false, err); }
+                } catch (Exception e) { failed++; }
+            }
+            if (got + failed > 0) post(done, failed == 0, got + (got == 1 ? " ROM" : " ROMs") + " downloaded for your tables" + (failed > 0 ? ", " + failed + " not found (see ROM history)." : "."));
+        } }, "RomLibrary").start();
+    }
+
     /** Settings ▸ Test: downloads and checks a ROM without installing it. Done gets the outcome. */
     public static void test(final Context c, final String source, final String romAnyCase, final Done done) {
         final String rom = romAnyCase.toLowerCase(Locale.US);

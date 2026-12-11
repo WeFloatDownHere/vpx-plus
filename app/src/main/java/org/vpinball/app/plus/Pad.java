@@ -105,11 +105,15 @@ public final class Pad {
     }
 
     /** A ring drawn around the selected item of a list or grid (its selector). */
-    public static Drawable selectorRing(final Context c) {
+    public static Drawable selectorRing(final Context c) { return selectorRing(c, null); }
+
+    /** As above; with owner, the ring only shows while that list has the focus (so it never lingers). */
+    public static Drawable selectorRing(final Context c, final View owner) {
         return new Drawable() {
             final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override public void draw(Canvas cv) {
                 if (!usingPad) return;
+                if (owner != null && !owner.hasFocus()) return;
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(Ui.px(c, 3));
                 p.setColor(RING);
@@ -179,7 +183,7 @@ public final class Pad {
     }
 
     /** The colour of the controller selection ring: bright and different from every theme's accent. */
-    public static final int RING = 0xFFFFD740;
+    public static int RING = 0xFFFFD740;
 
     static Drawable selectionRing(final Context c) {
         return new Drawable() {
@@ -189,7 +193,7 @@ public final class Pad {
                 android.graphics.Rect b = getBounds();
                 float r = Ui.px(c, 14);
                 p.setStyle(Paint.Style.FILL);
-                p.setColor(0x26FFD740);
+                p.setColor((RING & 0x00FFFFFF) | 0x26000000);
                 cv.drawRoundRect(b.left, b.top, b.right, b.bottom, r, r, p);
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(Ui.px(c, 3));

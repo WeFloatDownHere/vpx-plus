@@ -98,6 +98,11 @@ public final class Engine {
 
     /** Defaults chosen for phones, applied once (the user's own choices are kept after that). */
     static void firstRunDefaults() {
+        if (!jni.VPinballLoadValueBool("Standalone", "PlusCheat1", false)) {
+            // PinMAME's "skip the startup test" option: machines come up faster
+            jni.VPinballSaveValueBool("Plugin.PinMAME", "Cheat", true);
+            jni.VPinballSaveValueBool("Standalone", "PlusCheat1", true);
+        }
         if (!jni.VPinballLoadValueBool("Standalone", "PlusGfxPreset", false)) {
             // start on the Balanced graphics preset, so Quick setup always shows what is on
             SettingsPanel.applyGfx(1);

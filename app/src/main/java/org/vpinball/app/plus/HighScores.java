@@ -66,7 +66,7 @@ public final class HighScores {
     }
 
     public static final class Posted {
-        public String initials = "", game = "", rom = "", dmd = "";
+        public String initials = "", game = "", rom = "", dmd = "", cc = "";
         public long score, at;
         public int player;
     }
@@ -273,13 +273,22 @@ public final class HighScores {
             if (!isOver) {
                 // remember the scores while playing, so a reset that clears them at game over can't hide them
                 long[] s = scoresNow();
-                if (s != null) { long sum = 0; for (long v : s) sum += v; if (sum > 0) { lastScoreSum = sum; lastScores = s; } }
+                if (s != null) {
+                    long sum = 0;
+                    for (long v : s) sum += v;
+                    // a game only counts once its score has actually moved during play (not memory from before)
+                    if (lastScoreSum >= 0 && sum != lastScoreSum && sum > 0) played = true;
+                    lastScoreSum = sum;
+                    if (sum > 0) lastScores = s;
+                }
             }
-            if (wasOver != null && !wasOver && isOver) gameEnded();
+            if (wasOver != null && !wasOver && isOver && played) gameEnded();
+            if (isOver) { played = false; lastScoreSum = -1; }
             wasOver = isOver;
         }
 
         private long[] lastScores;
+        private boolean played;
 
         private long[] scoresNow() {
             JSONArray sc = gs.optJSONArray("sc");
@@ -347,6 +356,11 @@ public final class HighScores {
         }
     }
 
+    // ================================================================== one submission per score
+    static String sig(String rom, long score) { return "sub:" + rom.toLowerCase(Locale.US) + ":" + score; }
+    static boolean alreadySubmitted(Context c, String rom, long score) { return prefs(c).getBoolean(sig(rom, score), false); }
+    static void rememberSubmitted(Context c, String rom, long score) { prefs(c).edit().putBoolean(sig(rom, score), true).apply(); }
+
     // ================================================================== games kept for later submission
     static File gamesFile(Context c, String rom) { return new File(new File(c.getFilesDir(), "games"), rom.toLowerCase(Locale.US) + ".json"); }
 
@@ -367,7 +381,8 @@ public final class HighScores {
             out.put(o);
             for (int i = 0; i < list.length() && out.length() < 5; i++) {
                 JSONObject x = list.optJSONObject(i);
-                if (x != null && !x.optString("id").equals(g.id)) out.put(x);
+                if (x == null || x.optString("id").equals(g.id) || x.optJSONArray("scores").toString().equals(sc.toString())) continue; // one entry per game
+                out.put(x);
             }
             File f = gamesFile(c, g.rom);
             f.getParentFile().mkdirs();
@@ -399,8 +414,11 @@ public final class HighScores {
             Game g = new Game(rom, o.optString("title"), s);
             g.id = o.optString("id");
             g.at = o.optLong("at");
-            for (int k = 0; k < s.length; k++) g.submitted[k] = sub != null && sub.optBoolean(k);
+            for (int k = 0; k < s.length; k++) g.submitted[k] = (sub != null && sub.optBoolean(k)) || alreadySubmitted(c, rom, s[k]) || s[k] <= 0;
             if (!g.open()) continue;
+            boolean dup = false;
+            for (Game x : out) dup |= java.util.Arrays.equals(x.scores, g.scores);
+            if (dup) continue;
             g.fw = o.optInt("fw"); g.fh = o.optInt("fh");
             for (int k = 0; k < fr.length(); k++) {
                 Bitmap b = fromPng(fr.optString(k));
@@ -461,7 +479,7 @@ public final class HighScores {
         try {
             JSONArray a = new JSONArray(prefs(c).getString("local:" + p.rom, "[]"));
             JSONObject o = new JSONObject();
-            o.put("initials", p.initials).put("score", p.score).put("game", p.game).put("at", p.at).put("dmd", p.dmd).put("player", p.player);
+            o.put("initials", p.initials).put("score", p.score).put("game", p.game).put("at", p.at).put("dmd", p.dmd).put("player", p.player).put("cc", p.cc);
             a.put(o);
             JSONObject games = new JSONObject(prefs(c).getString("localGames", "{}"));
             games.put(p.rom, p.game);
@@ -485,6 +503,7 @@ public final class HighScores {
                 p.at = o.optLong("at");
                 p.dmd = o.optString("dmd");
                 p.player = o.optInt("player");
+                p.cc = o.optString("cc");
                 out.add(p);
             }
         } catch (Exception ignored) {}
@@ -534,6 +553,7 @@ public final class HighScores {
             f.put("score", new JSONObject().put("integerValue", String.valueOf(p.score)));
             f.put("player", new JSONObject().put("integerValue", String.valueOf(p.player)));
             f.put("dmd", sv(p.dmd));
+            if (p.cc.length() == 2) f.put("cc", sv(p.cc));
             f.put("device", sv(device(c)));
             JSONObject write = new JSONObject();
             write.put("update", new JSONObject().put("name", docName).put("fields", f));
@@ -569,6 +589,7 @@ public final class HighScores {
             p.initials = str(f, "initials");
             p.game = str(f, "game");
             p.dmd = str(f, "dmd");
+            p.cc = str(f, "cc");
             if (p.dmd.length() == 0) continue;
             try { p.score = Long.parseLong(f.optJSONObject("score").optString("integerValue", "0")); } catch (Exception ignored) {}
             JSONObject at = f.optJSONObject("at");
@@ -651,16 +672,37 @@ public final class HighScores {
             imgBox.addView(iv, new FrameLayout.LayoutParams(imgW, iv.getLayoutParams().height, Gravity.CENTER));
         } };
         showFrame.run();
-        LinearLayout imgRow = new LinearLayout(a);
-        imgRow.setGravity(Gravity.CENTER);
-        imgRow.addView(Ui.chip(a, "◀", false, new Runnable() { public void run() { if (frame[0] > 0) { frame[0]--; showFrame.run(); } } }));
-        imgRow.addView(imgBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT) {{ leftMargin = Ui.px(a, 6); rightMargin = Ui.px(a, 6); }});
-        imgRow.addView(Ui.chip(a, "▶", false, new Runnable() { public void run() { if (frame[0] < g.frames.size() - 1) { frame[0]++; showFrame.run(); } } }));
-        col.addView(imgRow, Ui.fullWidth(a, 10));
-        if (g.frames.size() > 1) col.addView(Ui.text(a, "This is the DMD right now. Not showing your score? Use ◀ ▶ to go back through the end of the game.", 12, Ui.FAINT, false), Ui.fullWidth(a, 4));
+        col.addView(imgBox, Ui.fullWidth(a, 10));
+        if (g.frames.size() > 1) {
+            // scrub through the end of the game: drag the bar, or step with ◀ ▶
+            final android.widget.SeekBar scrub = new android.widget.SeekBar(a);
+            scrub.setMax(g.frames.size() - 1);
+            scrub.setProgress(frame[0]);
+            scrub.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+            scrub.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.INK));
+            final TextView when = Ui.text(a, "", 12, Ui.FAINT, false);
+            final Runnable label = new Runnable() { public void run() {
+                int back = (g.frames.size() - 1 - frame[0]) / 5;
+                when.setText(frame[0] == g.frames.size() - 1 ? "Latest picture. Drag left to go back through the end of the game." : "About " + back + " s earlier");
+            } };
+            label.run();
+            scrub.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                public void onProgressChanged(android.widget.SeekBar s, int p, boolean u) { frame[0] = p; showFrame.run(); label.run(); }
+                public void onStartTrackingTouch(android.widget.SeekBar s) {}
+                public void onStopTrackingTouch(android.widget.SeekBar s) {}
+            });
+            LinearLayout sr = new LinearLayout(a);
+            sr.setGravity(Gravity.CENTER_VERTICAL);
+            sr.addView(Ui.chip(a, "◀", false, new Runnable() { public void run() { if (frame[0] > 0) scrub.setProgress(frame[0] - 1); } }));
+            sr.addView(scrub, new LinearLayout.LayoutParams(0, Ui.px(a, 44), 1));
+            sr.addView(Ui.chip(a, "▶", false, new Runnable() { public void run() { if (frame[0] < g.frames.size() - 1) scrub.setProgress(frame[0] + 1); } }));
+            col.addView(sr, Ui.fullWidth(a, 6));
+            col.addView(when);
+        }
 
         // player
         final int[] player = {0};
+        final Runnable[] rankUpdate = new Runnable[1];
         for (int i = 0; i < g.scores.length; i++) if (!g.submitted[i]) { player[0] = i; break; }
         final TextView scoreText = Ui.text(a, "", 26, Ui.INK, true);
         scoreText.setGravity(Gravity.CENTER);
@@ -669,7 +711,7 @@ public final class HighScores {
             players.removeAllViews();
             if (g.scores.length > 1) for (int i = 0; i < g.scores.length; i++) {
                 final int k = i;
-                players.addView(Ui.chip(a, "Player " + (i + 1) + (g.submitted[i] ? " ✓" : ""), player[0] == i, new Runnable() { public void run() { player[0] = k; run2(); } }));
+                players.addView(Ui.chip(a, "Player " + (i + 1) + (g.submitted[i] ? " ✓" : ""), player[0] == i, new Runnable() { public void run() { player[0] = k; run2(); if (rankUpdate[0] != null) rankUpdate[0].run(); } }));
             }
             scoreText.setText(fmt(g.scores[player[0]]));
         }
@@ -679,45 +721,68 @@ public final class HighScores {
         if (g.scores.length > 1) col.addView(players, Ui.fullWidth(a, 10));
         col.addView(scoreText, Ui.fullWidth(a, 10));
 
-        // three initials, arcade style: works with touch and with a controller
-        String lastIni = prefs(a).getString("initials", "AAA");
-        final char[] ini = (lastIni + "AAA").substring(0, 3).toCharArray();
-        final String abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ";
-        final TextView[] letters = new TextView[3];
-        LinearLayout iniRow = new LinearLayout(a);
-        iniRow.setGravity(Gravity.CENTER);
+        // where it ranks (filled in when the boards have loaded)
+        final TextView rank = Ui.text(a, "", 13, Ui.ACCENT, true);
+        rank.setGravity(Gravity.CENTER);
+        col.addView(rank, Ui.fullWidth(a, 2));
+        final Runnable showRank = new Runnable() { public void run() {
+            final long mine = g.scores[player[0]];
+            new Thread(new Runnable() { public void run() {
+                List<Posted> mineList = local(a, g.rom);
+                int localRank = 1;
+                for (Posted p : mineList) if (p.score > mine) localRank++;
+                final boolean best = mineList.isEmpty() || mine > mineList.get(0).score;
+                int worldRank = -1;
+                if (worldReady(a)) {
+                    try { List<Posted> w = world(a, g.rom); worldRank = 1; for (Posted p : w) if (p.score > mine) worldRank++; } catch (Exception ignored) {}
+                }
+                final int lr = localRank, wr = worldRank;
+                a.runOnUiThread(new Runnable() { public void run() {
+                    rank.setText((best ? "Your personal best! " : "") + (wr > 0 ? "#" + wr + " in the world · " : "") + "#" + lr + " of your scores");
+                } });
+            } }, "Rank").start();
+        } };
+        showRank.run();
+        rankUpdate[0] = showRank;
+
+        // three initials on an on-screen keyboard (touch or controller), with backspace
+        String lastIni = prefs(a).getString("initials", "");
+        final StringBuilder ini = new StringBuilder(lastIni.length() > 3 ? lastIni.substring(0, 3) : lastIni);
+        final TextView[] slots = new TextView[3];
+        LinearLayout slotRow = new LinearLayout(a);
+        slotRow.setGravity(Gravity.CENTER);
         for (int i = 0; i < 3; i++) {
-            final int k = i;
-            LinearLayout box = new LinearLayout(a);
-            box.setOrientation(LinearLayout.VERTICAL);
-            box.setGravity(Gravity.CENTER_HORIZONTAL);
-            final TextView letter = Ui.text(a, String.valueOf(ini[k]), 30, Ui.ACCENT, true);
-            letter.setGravity(Gravity.CENTER);
-            letters[k] = letter;
-            box.addView(Ui.chip(a, "▲", false, new Runnable() { public void run() {
-                ini[k] = abc.charAt((abc.indexOf(ini[k]) - 1 + abc.length()) % abc.length()); letter.setText(String.valueOf(ini[k])); } }));
-            box.addView(letter, new LinearLayout.LayoutParams(Ui.px(a, 56), Ui.px(a, 52)));
-            box.addView(Ui.chip(a, "▼", false, new Runnable() { public void run() {
-                ini[k] = abc.charAt((abc.indexOf(ini[k]) + 1) % abc.length()); letter.setText(String.valueOf(ini[k])); } }));
-            iniRow.addView(box);
+            slots[i] = Ui.text(a, "", 30, Ui.INK, true);
+            slots[i].setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(Ui.px(a, 54), Ui.px(a, 60));
+            sl.leftMargin = sl.rightMargin = Ui.px(a, 5);
+            slotRow.addView(slots[i], sl);
         }
-        // or type them
-        iniRow.addView(Ui.chip(a, "⌨ Type", false, new Runnable() { public void run() {
-            final android.widget.EditText et = new android.widget.EditText(a);
-            et.setSingleLine(true);
-            et.setTextColor(Ui.INK);
-            et.setTextSize(24);
-            et.setText(new String(ini).trim());
-            et.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.AllCaps(), new android.text.InputFilter.LengthFilter(3)});
-            et.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-            Ui.popup(a, "Your initials", "Up to 3 letters or numbers.", et, "OK", new Runnable() { public void run() {
-                String s = (et.getText().toString().toUpperCase(Locale.US).replaceAll("[^A-Z0-9]", "") + "   ").substring(0, 3);
-                for (int i = 0; i < 3; i++) { ini[i] = s.charAt(i); letters[i].setText(String.valueOf(ini[i])); }
-            } }, "Cancel", null);
-            et.requestFocus();
-        } }));
+        final Runnable showSlots = new Runnable() { public void run() {
+            for (int i = 0; i < 3; i++) {
+                boolean cur = i == Math.min(ini.length(), 2) && ini.length() < 3;
+                slots[i].setText(i < ini.length() ? String.valueOf(ini.charAt(i)) : "_");
+                slots[i].setBackground(Ui.round(Ui.SURFACE2, cur ? Ui.ACCENT : Ui.EDGE, Ui.px(a, 10), Ui.px(a, cur ? 2 : 1)));
+            }
+        } };
+        showSlots.run();
         col.addView(Ui.text(a, "Your initials", 14, Ui.MUTE, false), Ui.fullWidth(a, 12));
-        col.addView(iniRow, Ui.fullWidth(a, 4));
+        col.addView(slotRow, Ui.fullWidth(a, 4));
+        Ui.Flow keys = new Ui.Flow(a);
+        String abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        for (int i = 0; i < abc.length(); i++) {
+            final char ch = abc.charAt(i);
+            TextView k = Ui.chip(a, String.valueOf(ch), false, new Runnable() { public void run() {
+                if (ini.length() < 3) { ini.append(ch); showSlots.run(); }
+            } });
+            k.setMinWidth(Ui.px(a, 40));
+            k.setGravity(Gravity.CENTER);
+            keys.addView(k);
+        }
+        keys.addView(Ui.chip(a, "⌫ Back", false, new Runnable() { public void run() {
+            if (ini.length() > 0) { ini.setLength(ini.length() - 1); showSlots.run(); }
+        } }));
+        col.addView(keys, Ui.fullWidth(a, 6));
 
         final boolean world = worldReady(a);
         final boolean[] toWorld = {world && prefs(a).getBoolean("postWorld", true)};
@@ -726,14 +791,21 @@ public final class HighScores {
 
         LinearLayout buttons = new LinearLayout(a);
         buttons.addView(Ui.button(a, "Yes, submit this score", true, new Runnable() { public void run() {
-            final String initials = new String(ini).trim().length() == 0 ? "???" : new String(ini);
+            if (ini.length() < 3) { Ui.toast(a, "Enter 3 initials first"); return; }
+            final String initials = ini.toString();
             final int pl = player[0];
-            if (g.submitted[pl]) { Ui.toast(a, "Player " + (pl + 1) + "'s score is already submitted."); return; }
+            if (g.submitted[pl] || alreadySubmitted(a, g.rom, g.scores[pl])) {
+                g.submitted[pl] = true;
+                markSubmitted(a, g, pl);
+                Ui.toast(a, "That score is already submitted.");
+                return;
+            }
+            rememberSubmitted(a, g.rom, g.scores[pl]);
             g.submitted[pl] = true;
             markSubmitted(a, g, pl);
             prefs(a).edit().putString("initials", initials).putBoolean("postWorld", toWorld[0]).apply();
             final Posted p = new Posted();
-            p.rom = g.rom; p.game = g.title; p.initials = initials; p.score = g.scores[pl]; p.player = pl + 1;
+            p.rom = g.rom; p.game = g.title; p.initials = initials; p.score = g.scores[pl]; p.player = pl + 1; p.cc = country(a);
             p.at = System.currentTimeMillis();
             p.dmd = g.frames.isEmpty() ? "" : png(g.frames.get(frame[0]), g.fw, g.fh);
             addLocal(a, p);
@@ -781,6 +853,24 @@ public final class HighScores {
         return col;
     }
 
+    /** The player's country (two letters), from the mobile network or SIM, else the device's region; "" if unknown. */
+    static String country(Context c) {
+        try {
+            android.telephony.TelephonyManager tm = (android.telephony.TelephonyManager) c.getSystemService(Context.TELEPHONY_SERVICE);
+            String cc = tm == null ? null : tm.getNetworkCountryIso();
+            if (cc == null || cc.length() != 2) cc = tm == null ? null : tm.getSimCountryIso();
+            if (cc == null || cc.length() != 2) cc = Locale.getDefault().getCountry();
+            return cc != null && cc.length() == 2 ? cc.toUpperCase(Locale.US) : "";
+        } catch (Exception e) { return ""; }
+    }
+
+    /** A country's flag (as emoji) from its two-letter code. */
+    static String flag(String cc) {
+        if (cc == null || cc.length() != 2 || !Character.isLetter(cc.charAt(0)) || !Character.isLetter(cc.charAt(1))) return "";
+        String u = cc.toUpperCase(Locale.US);
+        return new String(Character.toChars(0x1F1E6 + u.charAt(0) - 'A')) + new String(Character.toChars(0x1F1E6 + u.charAt(1) - 'A'));
+    }
+
     static String when(long at) {
         if (at <= 0) return "";
         return java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(new java.util.Date(at));
@@ -799,7 +889,7 @@ public final class HighScores {
         r.addView(tv, tlp);
         LinearLayout who = new LinearLayout(a);
         who.setOrientation(LinearLayout.VERTICAL);
-        who.addView(Ui.text(a, p.initials, 15, Ui.INK, true));
+        who.addView(Ui.text(a, (flag(p.cc).length() > 0 ? flag(p.cc) + "  " : "") + p.initials, 15, Ui.INK, true));
         if (p.at > 0) who.addView(Ui.text(a, when(p.at), 11, Ui.FAINT, false));
         r.addView(who, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         r.addView(Ui.text(a, fmt(p.score), 15, Ui.INK, true));
@@ -808,7 +898,7 @@ public final class HighScores {
                 LinearLayout b = new LinearLayout(a);
                 b.setOrientation(LinearLayout.VERTICAL);
                 b.addView(dmdImage(a, fromPng(p.dmd), Math.min(Ui.px(a, 480), a.getResources().getDisplayMetrics().widthPixels - Ui.px(a, 80))));
-                Ui.popup(a, p.initials + "  " + fmt(p.score), "The DMD as it was when the score was confirmed.", b, "Close", null);
+                Ui.popup(a, (flag(p.cc).length() > 0 ? flag(p.cc) + "  " : "") + p.initials + "  " + fmt(p.score), null, b, "Close", null);
             } });
         }
         return r;

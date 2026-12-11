@@ -711,6 +711,7 @@ public final class GameOverlay {
 
         // tabs (they stay put: only the content below changes)
         LinearLayout tabs = new LinearLayout(act);
+        menuTabs = tabs;
         tabs.setBackground(Ui.round(Ui.withAlpha(Ui.BG, Math.min(100, Ui.menuOpacity(act) + 4)), Ui.EDGE, px(12), px(1)));
         tabs.setPadding(px(3), px(3), px(3), px(3));
         String[] names = {"Game", "DMD", "View", "Settings"};
@@ -765,6 +766,7 @@ public final class GameOverlay {
     }
 
     private boolean keepPlace;
+    private LinearLayout menuTabs;
     private int chipScrollX;
 
     /** Re-renders the current tab after a change, keeping the scroll position and the controller selection. */
@@ -777,10 +779,18 @@ public final class GameOverlay {
         fitMenu();
         keepPlace = false;
         final ScrollView sv = menuScroll;
-        sv.post(new Runnable() { public void run() {
-            sv.scrollTo(0, sy);
-            if (selIdx >= 0) Pad.selectIndex(menuBodyHolder, selIdx);
-        } });
+        // put the scroll back once the new content has been laid out (before that it would clamp to the top)
+        sv.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            int tries;
+            public boolean onPreDraw() {
+                sv.scrollTo(0, sy);
+                if (sv.getScrollY() == sy || ++tries > 5) {
+                    sv.getViewTreeObserver().removeOnPreDrawListener(this);
+                    if (selIdx >= 0) Pad.selectIndex(menuBodyHolder, selIdx);
+                }
+                return true;
+            }
+        });
     }
 
     private void buildGameTab(LinearLayout b) {
@@ -803,13 +813,13 @@ public final class GameOverlay {
         section(b, "Sound");
         b.addView(volumeRow(0, "Main volume (ROM, music)"));
         b.addView(volumeRow(1, "Table sounds (flippers, balls)"));
-        b.addView(machineVolumeRow());
 
         buildLighting(b);
 
         if (scores.supported()) {
             section(b, "High scores");
             final HighScores.Game g = scores.last;
+            if (g != null) for (int i = 0; i < g.scores.length; i++) if (HighScores.alreadySubmitted(act, rom, g.scores[i])) g.submitted[i] = true;
             if (g != null && g.open()) {
                 b.addView(bigButton("Submit score: " + HighScores.fmt(g.scores[0]) + (g.scores.length > 1 ? " …" : ""), true, new Runnable() { public void run() {
                     scores.snapshot(g); // what's on the DMD now is the starting picture
@@ -818,7 +828,7 @@ public final class GameOverlay {
             } else b.addView(Ui.text(act, g == null ? "Finish a game to submit your score." : "Your last game's score is submitted.", 13, Ui.MUTE, false));
             final List<HighScores.Game> earlier = HighScores.savedGames(act, rom);
             for (final HighScores.Game e : earlier) {
-                if (g != null && e.id.equals(g.id)) continue;
+                if (g != null && (e.id.equals(g.id) || java.util.Arrays.equals(e.scores, g.scores))) continue;
                 b.addView(line("Earlier game: " + HighScores.fmt(e.scores[0]) + (e.scores.length > 1 ? " …" : ""), HighScores.when(e.at) + " · not submitted yet",
                         new Runnable() { public void run() { showSubmit(e); } }));
             }
@@ -1002,9 +1012,13 @@ public final class GameOverlay {
     private void buildSettingsTab(LinearLayout b) {
         section(b, "Menu look");
         b.addView(themePicker(act, new Runnable() { public void run() { Ui.applyTheme(act); rebuildAll(); } }));
-        b.addView(DmdPanel.sliderRow(act, "Menu opacity", "Lower lets you see the table through the menu", Ui.menuOpacity(act), 10, 100, new DmdPanel.IntPick() {
-            public void pick(int v) { prefs.edit().putInt("menuOpacity", v).apply(); rebuildAll(); }
-        }));
+        b.addView(liveRow("Menu background", Ui.menuOpacity(act), 0, 100, "%", new DmdPanel.IntPick() { public void pick(int v) {
+            prefs.edit().putInt("menuOpacity2", v).apply();
+            // only the menu's background changes, live; text and controls stay fully visible
+            if (menuCard != null) menuCard.setBackground(Ui.round(Ui.withAlpha(Ui.SURFACE, v), Ui.EDGE, px(20), px(1)));
+            if (menuTabs != null) menuTabs.setBackground(Ui.round(Ui.withAlpha(Ui.BG, Math.min(100, v + 4)), Ui.EDGE, px(12), px(1)));
+        } }, null));
+        b.addView(Ui.text(act, "0% shows the table fully behind the menu; 100% is solid.", 12, Ui.FAINT, false));
 
         section(b, "Controller");
         final String padNow = padName();
