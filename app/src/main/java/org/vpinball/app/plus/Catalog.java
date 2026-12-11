@@ -222,6 +222,8 @@ public final class Catalog {
         final Ui.Flow modes = new Ui.Flow(a);
         col.addView(modes, fullWidth(a, 8));
         final Ui.Flow sub = new Ui.Flow(a);
+        sub.setPadding(px(a, 10), px(a, 6), px(a, 4), px(a, 6));
+        sub.setBackground(round(SURFACE, EDGE, px(a, 12), px(a, 1)));
         col.addView(sub, fullWidth(a, 6));
         final TextView about = text(a, "", 13, FAINT, false);
         col.addView(about, fullWidth(a, 4));
@@ -230,6 +232,8 @@ public final class Catalog {
         col.addView(list, fullWidth(a, 8));
         final TextView status = text(a, "Loading the catalog…", 14, MUTE, false);
         list.addView(status);
+        final android.widget.FrameLayout elsewhere = new android.widget.FrameLayout(a);
+        col.addView(elsewhere, 3, fullWidth(a, 4));
 
         final android.content.SharedPreferences prefs = Vpx.prefs(a);
         final String[] mode = {prefs.getString("findMode", "Browse")};
@@ -243,43 +247,57 @@ public final class Catalog {
         final Runnable[] apply = new Runnable[1];
 
         // adds the next rows; called again as the list nears the bottom of the screen
+        // a few rows per frame, well ahead of the visible part, so scrolling never stops or jumps back
+        final boolean[] adding = {false};
+        final int[] gen = {0};
         final Runnable more = new Runnable() { public void run() {
-            int to = Math.min(shown.size(), added[0] + 40);
-            for (int i = added[0]; i < to; i++) list.addView(row(a, shown.get(i), owned(mine[0], shown.get(i))), fullWidth(a, 8));
-            added[0] = to;
-            Pad.prepare(list);
+            if (adding[0] || added[0] >= shown.size()) return;
+            adding[0] = true;
+            final int myGen = gen[0];
+            final int target = Math.min(shown.size(), added[0] + 30);
+            new Runnable() { public void run() {
+                if (myGen != gen[0]) { adding[0] = false; return; }
+                int to = Math.min(target, added[0] + 6);
+                for (int i = added[0]; i < to; i++) {
+                    View r = row(a, shown.get(i), owned(mine[0], shown.get(i)));
+                    list.addView(r, fullWidth(a, 8));
+                    if (Pad.usingPad) Pad.prepare((ViewGroup) r);
+                }
+                added[0] = to;
+                if (added[0] < target) list.post(this); else adding[0] = false;
+            } }.run();
         } };
         col.getViewTreeObserver().addOnScrollChangedListener(new android.view.ViewTreeObserver.OnScrollChangedListener() {
             public void onScrollChanged() {
                 if (!col.isAttachedToWindow() || added[0] >= shown.size() || list.getChildCount() == 0) return;
                 int[] xy = new int[2];
                 list.getChildAt(list.getChildCount() - 1).getLocationOnScreen(xy);
-                if (xy[1] < a.getResources().getDisplayMetrics().heightPixels * 2) more.run();
+                if (xy[1] < a.getResources().getDisplayMetrics().heightPixels * 4) more.run();
             }
         });
 
         final Runnable buildChips = new Runnable() { public void run() {
             modes.removeAllViews();
-            for (final String m : MODES) modes.addView(chip(a, m, m.equals(mode[0]), new Runnable() { public void run() {
+            for (final String m : MODES) modes.addView(mainChip(a, m, m.equals(mode[0]), new Runnable() { public void run() {
                 mode[0] = m; prefs.edit().putString("findMode", m).apply(); apply[0].run();
             } }));
             sub.removeAllViews();
             if (mode[0].equals("Browse")) {
                 for (final String f : new String[]{"VPX tables", "Not in my library", "Solid state", "Electro-mechanical", "Everything"})
-                    sub.addView(chip(a, f, f.equals(filter[0]), new Runnable() { public void run() {
+                    sub.addView(subChip(a, f, f.equals(filter[0]), new Runnable() { public void run() {
                         filter[0] = f; prefs.edit().putString("catFilter", f).apply(); apply[0].run(); } }));
             } else if (mode[0].equals("A–Z")) {
                 for (char ch = 'A'; ch <= 'Z'; ch++) {
                     final String l = String.valueOf(ch);
-                    sub.addView(chip(a, l, l.equals(letter[0]), new Runnable() { public void run() {
+                    sub.addView(subChip(a, l, l.equals(letter[0]), new Runnable() { public void run() {
                         letter[0] = l; prefs.edit().putString("findLetter", l).apply(); apply[0].run(); } }));
                 }
-                sub.addView(chip(a, "#", "#".equals(letter[0]), new Runnable() { public void run() {
+                sub.addView(subChip(a, "#", "#".equals(letter[0]), new Runnable() { public void run() {
                     letter[0] = "#"; prefs.edit().putString("findLetter", "#").apply(); apply[0].run(); } }));
             } else if (mode[0].equals("Makers & eras")) {
-                for (final String m : MAKERS) sub.addView(chip(a, m, m.equals(maker[0]), new Runnable() { public void run() {
+                for (final String m : MAKERS) sub.addView(subChip(a, m, m.equals(maker[0]), new Runnable() { public void run() {
                     maker[0] = m; prefs.edit().putString("findMaker", m).apply(); apply[0].run(); } }));
-                for (final String m : ERAS) sub.addView(chip(a, m, m.equals(maker[0]), new Runnable() { public void run() {
+                for (final String m : ERAS) sub.addView(subChip(a, m, m.equals(maker[0]), new Runnable() { public void run() {
                     maker[0] = m; prefs.edit().putString("findMaker", m).apply(); apply[0].run(); } }));
             }
             Pad.prepare(modes);
@@ -322,10 +340,14 @@ public final class Catalog {
             }
             shown.clear();
             for (Game x : base) if (q.length() == 0 || x.search.contains(q)) shown.add(x);
+            elsewhere.removeAllViews();
+            if (q.length() > 1) elsewhere.addView(searchElsewhere(a, search.getText().toString().trim()));
             about.setText(note);
             list.removeAllViews();
             list.addView(text(a, shown.size() + (shown.size() == 1 ? " table" : " tables"), 13, FAINT, false));
             added[0] = 0;
+            gen[0]++;
+            adding[0] = false;
             more.run();
         } };
         search.addTextChangedListener(new TextWatcher() {
@@ -345,6 +367,49 @@ public final class Catalog {
             }
         } });
         return col;
+    }
+
+    /** The big choices (Browse, A–Z…): bold, filled when picked. */
+    static TextView mainChip(Activity a, String label, boolean on, Runnable click) {
+        TextView t = chip(a, label, on, click);
+        t.setTextSize(15);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        t.setMinHeight(px(a, 44));
+        return t;
+    }
+
+    /** The finer choices inside one of them: smaller, plain, accent outline when picked. */
+    static TextView subChip(Activity a, String label, boolean on, Runnable click) {
+        TextView t = chip(a, label, false, click);
+        t.setTextSize(13);
+        t.setMinHeight(px(a, 34));
+        t.setTextColor(on ? ACCENT : MUTE);
+        t.setBackground(round(on ? Ui.withAlpha(ACCENT, 18) : 0x00000000, on ? ACCENT : EDGE, px(a, 17), px(a, on ? 2 : 1)));
+        return t;
+    }
+
+    /** Search links on the big table sites, for anything the catalog doesn't list. */
+    static View searchElsewhere(final Activity a, String query) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(text(a, "Search the table sites", 15, INK, true), fullWidth(a, 14));
+        String q;
+        try { q = java.net.URLEncoder.encode(query, "UTF-8"); } catch (Exception e) { q = query; }
+        String[][] sites = {
+                {"VPUniverse", "https://vpuniverse.com/search/?q=" + q + "&type=downloads_file"},
+                {"VPForums", "https://www.vpforums.org/index.php?app=core&module=search&do=search&fromMainBar=1&search_app=downloads&search_term=" + q},
+                {"Pinball Nirvana", "https://pinballnirvana.com/forums/search/?q=" + q + "&t=resource"},
+                {"Virtual Pinball Spreadsheet", "https://virtualpinballspreadsheet.github.io/"},
+                {"Internet Archive", "https://archive.org/search?query=" + q + "+visual+pinball"}};
+        Ui.Flow f = new Ui.Flow(a);
+        for (final String[] s : sites) f.addView(chip(a, s[0] + " ↗", false, new Runnable() { public void run() { open(a, s[1]); } }));
+        box.addView(f, fullWidth(a, 4));
+        return box;
+    }
+
+    static void open(Activity a, String url) {
+        try { a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))); }
+        catch (Exception e) { Ui.toast(a, "No browser found"); }
     }
 
     /** Name for A–Z: without a leading "The ". */
@@ -573,6 +638,7 @@ public final class Catalog {
         section(a, col, "Video", o.optJSONArray("tutorialFiles"), false);
         String ipdb = o.optString("ipdbUrl", "");
         if (ipdb.length() > 0) col.addView(link(a, "About the real machine (IPDB)", ipdb), fullWidth(a, 12));
+        col.addView(searchElsewhere(a, g.name));
         Ui.popup(a, null, null, col, "Close", null);
     }
 

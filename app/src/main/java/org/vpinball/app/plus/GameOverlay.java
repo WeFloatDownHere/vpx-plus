@@ -1392,6 +1392,7 @@ public final class GameOverlay {
 
     static String friendly(String label) {
         if (label.equals("Toggle InGame UI")) return "Open the menu";
+        if (label.equals("Extra Ball")) return "Extra ball / Buy-in";
         return label;
     }
 
@@ -1596,6 +1597,9 @@ public final class GameOverlay {
         LinearLayout inner = new LinearLayout(act);
         inner.setOrientation(LinearLayout.VERTICAL);
         final PadDiagram diagram = new PadDiagram(act, kind, trig);
+        if (tableReady) {
+            try { diagram.useMapping(org.vpinball.app.jni.VPlusJNI.ListActions(), prefs.getBoolean("squareBuyIn", true)); } catch (Throwable ignored) {}
+        }
         inner.addView(diagram, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         sv.addView(inner);
         c.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -1734,8 +1738,39 @@ public final class GameOverlay {
         if (hasPad()) {
             try { org.vpinball.app.jni.VPlusJNI.SetTouchOverlay(false); } catch (Throwable ignored) {}
             touchHintPending = false;
-            if (sheet == null) showControllerCard(padName(), !prefs.getBoolean("padMapSeen", false));
-        } else runPendingTouchHint();
+            String name = padName();
+            prefs.edit().putBoolean("padUsedBefore", true).apply();
+            // the same controller as last time: no prompt; a different one: its map, once per app session
+            boolean same = name != null && name.equals(prefs.getString("lastPad", null));
+            if (name != null) prefs.edit().putString("lastPad", name).apply();
+            if (sheet == null && !same && !mapShownThisRun.contains(String.valueOf(name))) {
+                mapShownThisRun.add(String.valueOf(name));
+                showControllerCard(name, !prefs.getBoolean("padMapSeen", false));
+            }
+        } else {
+            if (prefs.getBoolean("padUsedBefore", false)) noPadNote();
+            runPendingTouchHint();
+        }
+    }
+
+    /** Controllers whose map was shown since the app started (shown again only when one reconnects). */
+    private static final java.util.HashSet<String> mapShownThisRun = new java.util.HashSet<String>();
+
+    /** A small note, without pausing: a controller was used before but none is connected now. */
+    private void noPadNote() {
+        final LinearLayout n = new LinearLayout(act);
+        n.setGravity(Gravity.CENTER_VERTICAL);
+        n.setPadding(px(14), px(8), px(8), px(8));
+        n.setBackground(Ui.round(Ui.withAlpha(Ui.SURFACE, 94), Ui.EDGE, px(14), px(1)));
+        n.addView(Ui.text(act, "No controller connected: playing with touch controls", 14, Ui.INK, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        final Runnable gone = new Runnable() { public void run() { if (n.getParent() != null) layer.removeView(n); } };
+        TextView ok = smallButton("OK", true, gone);
+        ok.setPadding(px(16), 0, px(16), 0);
+        n.addView(ok, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(40)));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.min(Math.max(px(300), layer.getWidth() - px(24)), px(460)), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = px(28);
+        layer.addView(n, lp);
+        ui.postDelayed(gone, 9000);
     }
 
     private void padConnected(String name) {
@@ -1743,6 +1778,9 @@ public final class GameOverlay {
         try { org.vpinball.app.jni.VPlusJNI.SetTouchOverlay(false); } catch (Throwable ignored) {}
         if (sheet != null) closeSheetKeepPause();
         if (touchCard != null) { layer.removeView(touchCard); touchCard = null; }
+        // a controller connected or reconnected during play: show its map
+        mapShownThisRun.add(String.valueOf(name));
+        prefs.edit().putString("lastPad", name).putBoolean("padUsedBefore", true).apply();
         showControllerCard(name, true);
     }
 
@@ -1833,7 +1871,11 @@ public final class GameOverlay {
                 else o.openMenu(arg != null && arg.contains("pov") ? TAB_TABLE : TAB_GAME);
             } else if ("controller".equals(what)) {
                 // the engine found a controller: the map is shown after the first-start guides (or at once later)
-                if (o.guidesDone && o.sheet == null && o.controllerDiagram == null) o.showControllerCard(arg, true);
+                if (o.guidesDone && o.sheet == null && o.controllerDiagram == null && !mapShownThisRun.contains(String.valueOf(arg))
+                        && !String.valueOf(arg).equals(o.prefs.getString("lastPad", null))) {
+                    mapShownThisRun.add(String.valueOf(arg));
+                    o.showControllerCard(arg, true);
+                }
             } else if ("touchhint".equals(what)) {
                 o.requestTouchHint();
             }
@@ -1865,6 +1907,10 @@ public final class GameOverlay {
             }
             return true;
         }
+        // Square (X on Xbox) is Extra ball for the engine; it also presses the machine's Buy-in / front button
+        // (the "2" key tables listen for), so buying an extra ball works on machines like Twilight Zone
+        if (k == KeyEvent.KEYCODE_BUTTON_X && sheet == null && serviceBar == null && e.getRepeatCount() == 0 && prefs.getBoolean("squareBuyIn", true))
+            sendKey(KeyEvent.KEYCODE_2, e.getAction() == KeyEvent.ACTION_DOWN);
         if (touchCard != null) return Pad.navigate(touchCard, e, null, null, null);
         if (sheet == null && serviceBar != null) {
             // the service panel is a menu like any other: the D-pad moves between its buttons

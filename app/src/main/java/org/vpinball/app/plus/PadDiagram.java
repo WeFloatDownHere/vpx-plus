@@ -169,22 +169,89 @@ public final class PadDiagram extends View {
         boolean sf = !triggerFlippers;
         float lx = 1 * u, rx = 99 * u;
         int fl = sf ? L1 : L2, ml = sf ? L2 : L1, fr = sf ? R1 : R2, mr = sf ? R2 : R1;
-        photoCallout(c, ix, iy, iw, ih, fl, lx, 5 * u, "Left flipper", true, true, u, fl);
-        photoCallout(c, ix, iy, iw, ih, ml, lx, 11 * u, "Magna-save", true, false, u, ml);
+        boolean any = false;
+        for (String m : mapped) any |= m != null;
+        photoCallout(c, ix, iy, iw, ih, fl, lx, 5 * u, any ? lab(fl, "—") : "Left flipper", true, true, u, fl);
+        photoCallout(c, ix, iy, iw, ih, ml, lx, 11 * u, any ? lab(ml, "—") : "Magna-save", true, false, u, ml);
         photoCallout(c, ix, iy, iw, ih, SHARE, lx, 17 * u, "Menu", true, false, u, SHARE);
         photoCallout(c, ix, iy, iw, ih, DUP, lx, 23 * u, "Service Up", true, false, u, DUP);
         photoCallout(c, ix, iy, iw, ih, DDOWN, lx, 29 * u, "Service Down", true, false, u, DDOWN);
         photoCallout(c, ix, iy, iw, ih, DLEFT, lx, 35 * u, "Service Cancel", true, false, u, DLEFT);
         photoCallout(c, ix, iy, iw, ih, DRIGHT, lx, 41 * u, "Service Enter", true, false, u, DRIGHT);
         photoCallout(c, ix, iy, iw, ih, LS, lx, 48 * u, "Nudge", true, false, u, LS);
-        photoCallout(c, ix, iy, iw, ih, fr, rx, 5 * u, "Right flipper", false, true, u, fr);
-        photoCallout(c, ix, iy, iw, ih, mr, rx, 11 * u, "Magna-save", false, false, u, mr);
+        photoCallout(c, ix, iy, iw, ih, fr, rx, 5 * u, any ? lab(fr, "—") : "Right flipper", false, true, u, fr);
+        photoCallout(c, ix, iy, iw, ih, mr, rx, 11 * u, any ? lab(mr, "—") : "Magna-save", false, false, u, mr);
         photoCallout(c, ix, iy, iw, ih, OPTIONS, rx, 17 * u, "Menu", false, true, u, OPTIONS);
-        photoCallout(c, ix, iy, iw, ih, TRI, rx, 23 * u, "Insert coin", false, false, u, TRI);
-        photoCallout(c, ix, iy, iw, ih, CIR, rx, 29 * u, "Start game", false, false, u, CIR);
-        photoCallout(c, ix, iy, iw, ih, CRO, rx, 35 * u, "Launch ball", false, false, u, CRO);
+        photoCallout(c, ix, iy, iw, ih, TRI, rx, 23 * u, any ? lab(TRI, "—") : "Insert coin", false, false, u, TRI);
+        photoCallout(c, ix, iy, iw, ih, CIR, rx, 29 * u, any ? lab(CIR, "—") : "Start game", false, false, u, CIR);
+        photoCallout(c, ix, iy, iw, ih, CRO, rx, 35 * u, any ? lab(CRO, "—") : "Launch ball", false, false, u, CRO);
+        photoCallout(c, ix, iy, iw, ih, SQU, rx, 41 * u, any ? lab(SQU, "—") : "Buy-in / extra ball", false, false, u, SQU);
         photoCallout(c, ix, iy, iw, ih, RS, rx, 48 * u, "Plunger", false, false, u, RS);
     }
+
+    // ------------------------------------------------------------------ labels from the real button mapping
+    private final String[] mapped = new String[N];
+
+    /** What each button does now, read from the game's button list (rows "index|action|mapping"). */
+    public void useMapping(String[] rows, boolean squareBuyIn) {
+        java.util.Arrays.fill(mapped, null);
+        if (rows == null) return;
+        for (String row : rows) {
+            String[] f = row.split("\\|", 3);
+            if (f.length < 3) continue;
+            String action = shortName(f[1]);
+            if (action == null) continue;
+            for (String bind : f[2].split(" or ")) {
+                bind = bind.trim();
+                if (bind.startsWith("'") || bind.contains(" and ") || bind.startsWith("[")) continue; // keyboard keys, combinations
+                int dash = bind.lastIndexOf(" - ");
+                String el = (dash >= 0 ? bind.substring(dash + 3) : bind).trim();
+                int b = buttonFor(el);
+                if (b < 0) continue;
+                String a = b == SQU && squareBuyIn && action.equals("Extra ball") ? "Buy-in / extra ball" : action;
+                if (mapped[b] == null) mapped[b] = a;
+                else if (!mapped[b].contains(a)) mapped[b] = mapped[b] + " / " + a;
+            }
+        }
+        invalidate();
+    }
+
+    static int buttonFor(String el) {
+        if (el.equals("\uE1B2") || el.equals("A") || el.equals("South")) return CRO;
+        if (el.equals("\uE076") || el.equals("B") || el.equals("East")) return CIR;
+        if (el.equals("\uE167") || el.equals("X") || el.equals("West")) return SQU;
+        if (el.equals("\uE192") || el.equals("Y") || el.equals("North")) return TRI;
+        if (el.equals("Left Shoulder")) return L1;
+        if (el.equals("Right Shoulder")) return R1;
+        if (el.startsWith("Left Trigger")) return L2;
+        if (el.startsWith("Right Trigger")) return R2;
+        return -1;
+    }
+
+    /** The game's action names, shortened for the picture; null for ones not worth a label. */
+    static String shortName(String a) {
+        String l = a.toLowerCase(java.util.Locale.US);
+        if (l.contains("staged") || l.startsWith("ui:") || l.contains("vr ")) return null;
+        if (l.equals("left flipper")) return "Left flipper";
+        if (l.equals("right flipper")) return "Right flipper";
+        if (l.contains("magna")) return "Magna-save";
+        if (l.equals("start")) return "Start game";
+        if (l.startsWith("credit") || l.contains("add credit")) return "Insert coin";
+        if (l.contains("launch") || l.equals("plunger")) return "Launch ball";
+        if (l.contains("extra ball")) return "Extra ball";
+        if (l.contains("toggle ingame ui")) return "Menu";
+        if (l.equals("slam tilt")) return "Slam tilt";
+        if (l.equals("tilt")) return "Tilt";
+        if (l.contains("lockbar")) return "Lockbar";
+        if (l.contains("nudge")) return a.replace("Nudge", "nudge");
+        if (l.contains("coin door")) return "Coin door";
+        if (l.contains("pause")) return "Pause";
+        if (l.contains("volume")) return a;
+        if (l.contains("mouse") || l.contains("perf") || l.contains("exit")) return null;
+        return a;
+    }
+
+    private String lab(int b, String def) { return mapped[b] != null ? mapped[b] : def; }
 
     /** A line from the button to its label; the label starts with the button's own picture. */
     private void photoCallout(Canvas c, float ix, float iy, float iw, float ih, int target, float tx, float ty, String text, boolean left, boolean strong, float u, int... ids) {
