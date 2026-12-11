@@ -370,7 +370,7 @@ JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_SetLight(JNIEnv*, jcla
       Player* const p = g_pplayer;
       if (!p || !p->m_renderer)
          return;
-      Renderer* const r = p->m_renderer;
+      Renderer* const r = p->m_renderer.get();
       switch (what)
       {
       case 0: r->m_exposure = value; break;
@@ -399,7 +399,7 @@ JNIEXPORT jboolean JNICALL Java_org_vpinball_app_jni_VPlusJNI_GetLight(JNIEnv* e
       Player* const p = g_pplayer;
       if (!p || !p->m_renderer)
          return;
-      Renderer* const r = p->m_renderer;
+      Renderer* const r = p->m_renderer.get();
       v[0] = r->m_exposure;
       v[1] = (float)(int)r->m_toneMapper;
       v[2] = r->m_bloomOff ? 1.f : 0.f;
