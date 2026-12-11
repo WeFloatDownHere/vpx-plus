@@ -642,6 +642,51 @@ public final class Catalog {
         Ui.popup(a, null, null, col, "Close", null);
     }
 
+    /** The catalogue entry for a table (by name, preferring the same maker and year), or null. Off the main thread. */
+    static Game match(Context c, String name, String manufacturer, int year) throws Exception {
+        List<Game> all = load(c, false);
+        String n = norm(name);
+        Game best = null;
+        for (Game g : all) {
+            if (!norm(g.name).equals(n) && !norm(sortName(g.name)).equals(norm(sortName(name)))) continue;
+            if (best == null) best = g;
+            boolean sameMaker = manufacturer != null && manufacturer.length() > 0 && g.manufacturer.equalsIgnoreCase(manufacturer);
+            boolean sameYear = year > 0 && g.year == year;
+            if (sameMaker && sameYear) { best = g; break; }
+            if (sameMaker || sameYear) best = g;
+        }
+        if (best == null) best = byName(all, name);
+        return best;
+    }
+
+    /**
+     * Table page: the backglasses, colour DMDs or AltSounds known for this table, to download one (VPX Plus sets it
+     * up when you come back, like any other download). kind: "b2sFiles", "altColorFiles" or "altSoundFiles".
+     */
+    public static void pickExtra(final Activity a, final String name, final String maker, final int year, final String kind, final String title, final String tableBase, final String rom) {
+        Ui.toast(a, "Looking up " + title.toLowerCase(Locale.US) + "s…");
+        Importer.expectFor(tableBase, rom);
+        io.execute(new Runnable() { public void run() {
+            Game g = null;
+            try { g = match(a, name, maker, year); } catch (Exception ignored) {}
+            final Game fg = g;
+            ui.post(new Runnable() { public void run() {
+                if (a.isFinishing()) return;
+                LinearLayout col = new LinearLayout(a);
+                col.setOrientation(LinearLayout.VERTICAL);
+                JSONArray files = fg == null ? null : fg.json.optJSONArray(kind);
+                if (files == null || files.length() == 0) {
+                    col.addView(text(a, fg == null ? "This table isn't in the catalogue (or it couldn't be loaded). Try the table sites below." : "None listed for this table yet. Try the table sites below.", 14, MUTE, false));
+                } else {
+                    col.addView(text(a, "Open one, save the file, then come back: VPX Plus puts it in the right place for this table.", 13, MUTE, false));
+                    section(a, col, title, files, false);
+                }
+                col.addView(searchElsewhere(a, name + " " + (kind.equals("b2sFiles") ? "backglass" : kind.equals("altColorFiles") ? "serum" : "altsound")));
+                Ui.popup(a, title + " for " + name, null, col, "Close", null);
+            } });
+        } });
+    }
+
     static void section(Activity a, LinearLayout col, String title, JSONArray files, boolean vpxOnly) {
         if (files == null || files.length() == 0) return;
         List<JSONObject> list = new ArrayList<JSONObject>();

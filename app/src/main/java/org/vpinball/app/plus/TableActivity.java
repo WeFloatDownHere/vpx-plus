@@ -229,6 +229,22 @@ public final class TableActivity extends Activity {
         }
         col.addView(st);
 
+        // extras: pick a backglass, colour DMD or AltSound from the catalogue, any time
+        final Meta.Info fi = info;
+        Ui.Flow extras = new Ui.Flow(this);
+        extras.addView(Ui.chip(this, "Backglass…", false, new Runnable() { public void run() { Catalog.pickExtra(TableActivity.this, fi.name, fi.manufacturer, fi.year, "b2sFiles", "Backglass", table.base, rom); } }));
+        if (rom != null && rom.length() > 0) {
+            extras.addView(Ui.chip(this, "Color DMD…", false, new Runnable() { public void run() { Catalog.pickExtra(TableActivity.this, fi.name, fi.manufacturer, fi.year, "altColorFiles", "Color DMD", table.base, rom); } }));
+            extras.addView(Ui.chip(this, "AltSound…", false, new Runnable() { public void run() { Catalog.pickExtra(TableActivity.this, fi.name, fi.manufacturer, fi.year, "altSoundFiles", "AltSound", table.base, rom); } }));
+        }
+        extras.addView(Ui.chip(this, "Search table sites…", false, new Runnable() { public void run() {
+            LinearLayout b = new LinearLayout(TableActivity.this);
+            b.setOrientation(LinearLayout.VERTICAL);
+            b.addView(Catalog.searchElsewhere(TableActivity.this, fi.name));
+            Ui.popup(TableActivity.this, fi.name, null, b, "Close", null);
+        } }));
+        col.addView(extras, fullWidth(this, 8));
+
         // high scores
         if (rom != null && rom.length() > 0 && romResult != null && romResult.status != RomCheck.NOT_NEEDED) {
             col.addView(header(this, "High scores"));

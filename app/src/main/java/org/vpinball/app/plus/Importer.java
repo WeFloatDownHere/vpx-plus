@@ -59,6 +59,15 @@ public final class Importer {
         }
     }
 
+    /** Set from a table page ("Backglass…", "Color DMD…", "AltSound…"): files arriving soon are for that table. */
+    static volatile String pendingBase, pendingRom;
+    static volatile long pendingUntil;
+
+    public static void expectFor(String tableBase, String rom) {
+        pendingBase = tableBase; pendingRom = rom; pendingUntil = System.currentTimeMillis() + 3 * 3600 * 1000L;
+    }
+    static boolean pending() { return System.currentTimeMillis() < pendingUntil; }
+
     public static final int NONE = 0, TABLE = 1, ROM = 2, PACK = 3, COLOR = 4, SOUND = 5, NVRAM = 6, MUSIC = 7, TABLE_EXTRA = 8;
 
     static String ext(String n) {
@@ -83,7 +92,8 @@ public final class Importer {
         if (colourExt(e)) return COLOR;
         if (e.equals(".nv")) return NVRAM;
         if (musicExt(e)) return MUSIC;
-        if (e.equals(".zip") || e.equals(".7z") || e.equals(".rar")) {
+        if (e.equals(".rar")) return Rar.looksUseful(f) ? PACK : NONE;
+        if (e.equals(".zip") || e.equals(".7z")) {
             if (!e.equals(".zip")) return NONE; // can't unpack these here
             ZipFile z = null;
             try {
@@ -111,6 +121,8 @@ public final class Importer {
             if (e.equals(".vpx") || e.equals(".directb2s")) table = true;
             else if (e.equals(".zip")) nested = true;
             else if (colourExt(e)) colour = true;
+            String fl = n.toLowerCase(Locale.US);
+            if (fl.endsWith("altsound.csv") || fl.endsWith("g-sound.csv") || fl.contains("altsound/") || fl.contains("/pinmame/") || fl.startsWith("pinmame/")) colour = true;
         }
         if (!files) return NONE;
         if (table || nested) return PACK;
@@ -128,12 +140,17 @@ public final class Importer {
         int kind = classify(f);
         try {
             switch (kind) {
-                case TABLE: place(f, new File(d.tables, f.getName()), r); r.tables += ext(f.getName()).equals(".vpx") ? 1 : 0; r.extras += ext(f.getName()).equals(".vpx") ? 0 : 1; break;
+                case TABLE: place(f, new File(d.tables, ext(f.getName()).equals(".directb2s") && pending() && pendingBase != null ? pendingBase + ".directb2s" : f.getName()), r); r.tables += ext(f.getName()).equals(".vpx") ? 1 : 0; r.extras += ext(f.getName()).equals(".vpx") ? 0 : 1; break;
                 case ROM: place(f, new File(d.roms, f.getName()), r); r.roms++; break;
                 case COLOR: { File dir = new File(d.altcolor, colourRom(f.getName(), f.getParentFile() != null ? f.getParentFile().getName() : "")); place(f, new File(dir, f.getName()), r); r.extras++; break; }
                 case NVRAM: place(f, new File(d.nvram, f.getName()), r); r.extras++; break;
                 case MUSIC: place(f, new File(d.music, f.getName()), r); r.extras++; break;
-                case PACK: unpack(f, d, r, 0); break;
+                case PACK:
+                    if (ext(f.getName()).equals(".rar")) {
+                        File z = Rar.toZip(f, d.tables.getParentFile() != null && d.tables.getParentFile().canWrite() ? d.tables.getParentFile() : null);
+                        try { unpack(z, d, r, 0); } finally { z.delete(); }
+                    } else unpack(f, d, r, 0);
+                    break;
                 default: r.skipped.add(f.getName()); return r;
             }
             if (removeSource && !r.placed.contains(f.getPath())) f.delete();
@@ -145,6 +162,7 @@ public final class Importer {
 
     /** Colour files sit in altcolor/<rom>/; use the folder or file name when it looks like a ROM name. */
     static String colourRom(String file, String folder) {
+        if (pending() && pendingRom != null && pendingRom.length() > 0) return pendingRom;
         String b = base(file);
         boolean generic = b.equalsIgnoreCase("pin2dmd") || b.equalsIgnoreCase("serum") || b.equalsIgnoreCase("altcolor");
         if (!generic && romName(b)) return b;   // Serum files are named after the ROM: mm_109c.cRZ
@@ -156,6 +174,7 @@ public final class Importer {
     static void unpack(File zipFile, Dest d, Result r, int depth) throws IOException {
         ZipFile z = new ZipFile(zipFile);
         try {
+            final String soundRoot = altSoundRoot(z);
             Enumeration<? extends ZipEntry> en = z.entries();
             while (en.hasMoreElements()) {
                 ZipEntry ze = en.nextElement();
@@ -169,7 +188,13 @@ public final class Importer {
                 File target = null;
                 int counter = 0; // 1 table, 2 rom, 3 extra
                 int alt = indexOf(parts, "altsound"), col = indexOf(parts, "altcolor"), mus = indexOf(parts, "music");
-                if (alt >= 0 && alt + 2 < parts.length) {
+                if (alt < 0 && soundRoot != null && lower.startsWith(soundRoot)) {
+                    // an AltSound pack without the altsound folder: <rom>/altsound.csv + sounds
+                    String rest = n.substring(soundRoot.length());
+                    String[] rp = soundRoot.split("/");
+                    String rom = pending() && pendingRom != null ? pendingRom : rp.length > 0 && rp[rp.length - 1].length() > 0 ? rp[rp.length - 1] : base(zipFile.getName());
+                    target = new File(new File(d.altsound, rom), rest); counter = 3;
+                } else if (alt >= 0 && alt + 2 < parts.length) {
                     target = new File(d.altsound, join(n.split("/"), alt + 1)); counter = 3;
                 } else if (col >= 0 && col + 2 < parts.length) {
                     target = new File(d.altcolor, join(n.split("/"), col + 1)); counter = 3;
@@ -177,6 +202,8 @@ public final class Importer {
                     target = new File(d.music, join(n.split("/"), mus + 1)); counter = 3;
                 } else if (e.equals(".vpx")) {
                     target = new File(d.tables, file); counter = 1;
+                } else if (e.equals(".directb2s") && pending() && pendingBase != null) {
+                    target = new File(d.tables, pendingBase + ".directb2s"); counter = 3;
                 } else if (e.equals(".directb2s") || e.equals(".vbs") || (e.equals(".ini") && indexOf(parts, "pinmame") < 0) || (imageExt(e) && parts.length <= 2) || e.equals(".pup")) {
                     target = new File(d.tables, file); counter = 3;
                 } else if (e.equals(".zip")) {
@@ -223,6 +250,17 @@ public final class Importer {
         }
     }
 
+    /** The folder (lower case, ending in /) of an AltSound pack in this zip that has no "altsound" folder, or null. */
+    static String altSoundRoot(ZipFile z) {
+        Enumeration<? extends ZipEntry> en = z.entries();
+        while (en.hasMoreElements()) {
+            String n = en.nextElement().getName().replace('\\', '/').toLowerCase(Locale.US);
+            if (n.contains("altsound/")) return null;
+            if (n.endsWith("altsound.csv") || n.endsWith("g-sound.csv")) return n.substring(0, n.lastIndexOf('/') + 1);
+        }
+        return null;
+    }
+
     static int indexOf(String[] a, String s) {
         for (int i = 0; i < a.length; i++) if (a[i].equals(s)) return i;
         return -1;
@@ -259,18 +297,27 @@ public final class Importer {
     /** Candidate files in the given folders (top level only). */
     public static List<File> scan(List<File> dirs) {
         List<File> out = new ArrayList<File>();
-        for (File dir : dirs) {
-            File[] l = dir == null ? null : dir.listFiles();
-            if (l == null) continue;
-            for (File f : l) {
-                if (!f.isFile() || f.getName().startsWith(".") || f.getName().endsWith(".part")) continue;
-                String e = ext(f.getName());
-                if (e.equals(".vpx") || e.equals(".directb2s") || e.equals(".zip") || colourExt(e)) {
-                    if (wanted(f)) out.add(f);
-                }
+        for (File dir : dirs) scanDir(dir, out, 0);
+        return out;
+    }
+
+    /** One folder, and folders inside it (a download unpacked by the device's file manager, for example), 3 deep. */
+    static void scanDir(File dir, List<File> out, int depth) {
+        File[] l = dir == null ? null : dir.listFiles();
+        if (l == null) return;
+        for (File f : l) {
+            if (f.getName().startsWith(".")) continue;
+            if (f.isDirectory()) {
+                String n = f.getName().toLowerCase(Locale.US);
+                if (depth < 3 && !n.equals("android") && !n.equals("vpx plus")) scanDir(f, out, depth + 1);
+                continue;
+            }
+            if (!f.isFile() || f.getName().endsWith(".part")) continue;
+            String e = ext(f.getName());
+            if (e.equals(".vpx") || e.equals(".directb2s") || e.equals(".zip") || e.equals(".rar") || colourExt(e)) {
+                if (wanted(f)) out.add(f);
             }
         }
-        return out;
     }
 
     public static String key(File f) { return f.getName() + "|" + f.length() + "|" + f.lastModified(); }

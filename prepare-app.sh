@@ -25,6 +25,9 @@ grep -q 'src/plus/assets' $APP/build.gradle.kts
 # Google sign-in (score backup): Credential Manager + Google ID
 grep -q 'androidx.credentials:credentials:' $APP/build.gradle.kts || sed -i 's#^dependencies {#dependencies {\n    implementation("androidx.credentials:credentials:1.3.0")\n    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")\n    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")#' $APP/build.gradle.kts
 grep -q 'identity.googleid' $APP/build.gradle.kts
+# .rar archives (tables are often shared this way)
+grep -q 'com.github.junrar:junrar' $APP/build.gradle.kts || sed -i 's#^dependencies {#dependencies {\n    implementation("com.github.junrar:junrar:7.5.5")#' $APP/build.gradle.kts
+grep -q 'com.github.junrar:junrar' $APP/build.gradle.kts
 # identity
 sed -i 's/applicationId = "org.vpinball.vpinball_bgfx"/applicationId = "org.vpinball.plus"/' $APP/build.gradle.kts
 sed -i 's#<string name="app_name">Visual Pinball</string>#<string name="app_name">VPX Plus</string>#' $APP/src/main/res/values/strings.xml
@@ -32,5 +35,7 @@ sed -i 's#<string name="app_name">Visual Pinball</string>#<string name="app_name
 cat >> $APP/proguard-rules.pro <<'PRO'
 -keep class org.vpinball.app.** { *; }
 -keep interface org.vpinball.app.jni.** { *; }
+-dontwarn org.slf4j.**
+-dontwarn com.github.junrar.**
 PRO
 base64 --decode plus/signing/vpxplus.jks.b64 > $APP/vpinball.jks
