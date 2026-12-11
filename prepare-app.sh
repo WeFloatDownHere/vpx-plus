@@ -21,6 +21,10 @@ cp -r plus/app/src/plus/. $APP/src/plus/
 # our own assets live beside the engine's (the engine's asset folder is wiped and refilled on every build)
 sed -i 's#sourceSets { named("main") { jniLibs.srcDir("src/main/jniLibs") } }#sourceSets { named("main") { jniLibs.srcDir("src/main/jniLibs"); assets.srcDir("src/plus/assets") } }#' $APP/build.gradle.kts
 grep -q 'src/plus/assets' $APP/build.gradle.kts
+
+# Google sign-in (score backup): Credential Manager + Google ID
+grep -q 'androidx.credentials:credentials:' $APP/build.gradle.kts || sed -i 's#^dependencies {#dependencies {\n    implementation("androidx.credentials:credentials:1.3.0")\n    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")\n    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")#' $APP/build.gradle.kts
+grep -q 'identity.googleid' $APP/build.gradle.kts
 # identity
 sed -i 's/applicationId = "org.vpinball.vpinball_bgfx"/applicationId = "org.vpinball.plus"/' $APP/build.gradle.kts
 sed -i 's#<string name="app_name">Visual Pinball</string>#<string name="app_name">VPX Plus</string>#' $APP/src/main/res/values/strings.xml

@@ -23,6 +23,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -57,7 +58,11 @@ public final class HighScores {
         public final List<int[]> frames = new ArrayList<int[]>();
         public int fw, fh, autoFrame;
         public final boolean[] submitted;
+        public long endedAt;          // uptime when it ended (this session only)
+        public long at = System.currentTimeMillis(); // wall clock time it ended
+        public String id = java.util.UUID.randomUUID().toString();
         Game(String rom, String title, long[] scores) { this.rom = rom; this.title = title; this.scores = scores; submitted = new boolean[scores.length]; }
+        public boolean open() { for (boolean s : submitted) if (!s) return true; return false; }
     }
 
     public static final class Posted {
@@ -192,9 +197,9 @@ public final class HighScores {
         private long lastScoreSum = -1;
         public volatile Game last;
         public Runnable onGameEnded;
-        // DMD pictures, about 6 a second, the last 16 seconds
-        private final int[][] ring = new int[96][];
-        private final long[] ringAt = new long[96];
+        // DMD pictures, about 5 a second, the last 75 seconds (so the end of a game and what follows can be picked)
+        private final int[][] ring = new int[375][];
+        private final long[] ringAt = new long[375];
         private int ringPos, rw, rh;
         private long lastFrameAt;
         private boolean running;
@@ -206,9 +211,11 @@ public final class HighScores {
             this.rom = rom == null ? "" : rom;
             JSONObject m = mapFor(c, this.rom);
             gs = m == null ? null : m.optJSONObject("gs");
-            if (gs == null) return;
+            vol = m == null ? null : m.optJSONObject("vol");
+            if (gs == null && vol == null) return;
             JSONObject platforms = maps(c).optJSONObject("platforms");
             cpu = new Cpu(platforms == null ? null : platforms.optJSONObject(m.optString("p")));
+            if (gs == null) return;
             running = true;
             h.postDelayed(poll, 3000);
         }
@@ -219,11 +226,26 @@ public final class HighScores {
 
         public boolean supported() { return gs != null; }
 
+        private JSONObject vol;
+
+        /** The machine's own volume setting can be read on this ROM. */
+        public boolean volumeKnown() { return vol != null && cpu != null; }
+        public int volumeMax() { return vol == null ? 31 : vol.optInt("max", 31); }
+        public int volumeMin() { return vol == null ? 0 : vol.optInt("min", 0); }
+
+        /** The machine's volume setting now, or -1. Reads memory: call off the main thread. */
+        public int machineVolume() {
+            if (!volumeKnown()) return -1;
+            Long v = cpu.number(vol);
+            if (v == null || v < volumeMin() || v > volumeMax()) return -1;
+            return v.intValue();
+        }
+
         /** Every DMD picture as shown (called from the frame thread). */
         public void frame(int w, int hh, int[] argb) {
             if (gs == null) return;
             long now = SystemClock.uptimeMillis();
-            if (now - lastFrameAt < 160) return;
+            if (now - lastFrameAt < 200) return;
             lastFrameAt = now;
             synchronized (ring) {
                 if (w != rw || hh != rh) { for (int i = 0; i < ring.length; i++) ring[i] = null; rw = w; rh = hh; }
@@ -290,25 +312,124 @@ public final class HighScores {
             for (long v : mine) any |= v > 0;
             if (!any) return;
             final Game g = new Game(rom, title, mine);
+            g.endedAt = endedAt;
             lastScores = null;
-            // the DMD from 8 seconds before to 6 seconds after the end: collect once those 6 seconds have passed
-            h.postDelayed(new Runnable() { public void run() {
-                synchronized (ring) {
-                    g.fw = rw; g.fh = rh;
-                    int best = -1;
-                    for (int k = 0; k < ring.length; k++) {
-                        int i = (ringPos + k) % ring.length;
-                        if (ring[i] == null || ringAt[i] < endedAt - 8000) continue;
-                        g.frames.add(ring[i].clone());
-                        // the picture about a second after the end usually shows the final scores
-                        if (best < 0 && ringAt[i] >= endedAt + 1000) best = g.frames.size() - 1;
-                    }
-                    g.autoFrame = best >= 0 ? best : Math.max(0, g.frames.size() - 1);
-                }
-                last = g;
+            final Game prev = last;
+            last = g;
+            h.post(new Runnable() { public void run() {
+                // the game before it, if not submitted, is kept for later
+                if (prev != null && prev.open()) { snapshot(prev); saveGame(c, prev); }
                 if (onGameEnded != null) onGameEnded.run();
-            } }, 6200);
+            } });
         }
+
+        /** Copies the DMD pictures from shortly before the game ended up to now (at most a minute after). */
+        public void snapshot(Game g) {
+            if (g.endedAt == 0) return;
+            synchronized (ring) {
+                g.frames.clear();
+                g.fw = rw; g.fh = rh;
+                long until = g.endedAt + 60000;
+                for (int k = 0; k < ring.length; k++) {
+                    int i = (ringPos + k) % ring.length;
+                    if (ring[i] == null || ringAt[i] < g.endedAt - 10000 || ringAt[i] > until) continue;
+                    g.frames.add(ring[i].clone());
+                }
+                // what's on the DMD now (or a minute after the end) is the starting picture
+                g.autoFrame = Math.max(0, g.frames.size() - 1);
+            }
+        }
+
+        /** At the end of the session: the last game is kept for later if it wasn't submitted. */
+        public void keepLast() {
+            Game g = last;
+            if (g != null && g.open()) { snapshot(g); saveGame(c, g); }
+        }
+    }
+
+    // ================================================================== games kept for later submission
+    static File gamesFile(Context c, String rom) { return new File(new File(c.getFilesDir(), "games"), rom.toLowerCase(Locale.US) + ".json"); }
+
+    /** Keeps a finished game (scores and about 60 DMD pictures) so it can be submitted later; the last 5 per table. */
+    static synchronized void saveGame(Context c, Game g) {
+        try {
+            if (g.frames.isEmpty()) return;
+            JSONArray list = readGames(c, g.rom);
+            JSONArray out = new JSONArray();
+            JSONObject o = new JSONObject();
+            o.put("id", g.id).put("title", g.title).put("at", g.at).put("fw", g.fw).put("fh", g.fh).put("auto", 0);
+            JSONArray sc = new JSONArray(), sub = new JSONArray(), fr = new JSONArray();
+            for (int i = 0; i < g.scores.length; i++) { sc.put(g.scores[i]); sub.put(g.submitted[i]); }
+            int step = Math.max(1, g.frames.size() / 60);
+            int autoIdx = 0;
+            for (int i = 0; i < g.frames.size(); i += step) { if (i <= g.autoFrame) autoIdx = fr.length(); fr.put(png(g.frames.get(i), g.fw, g.fh)); }
+            o.put("scores", sc).put("submitted", sub).put("frames", fr).put("auto", autoIdx);
+            out.put(o);
+            for (int i = 0; i < list.length() && out.length() < 5; i++) {
+                JSONObject x = list.optJSONObject(i);
+                if (x != null && !x.optString("id").equals(g.id)) out.put(x);
+            }
+            File f = gamesFile(c, g.rom);
+            f.getParentFile().mkdirs();
+            java.io.FileOutputStream fo = new java.io.FileOutputStream(f);
+            fo.write(out.toString().getBytes("UTF-8"));
+            fo.close();
+        } catch (Exception ignored) {}
+    }
+
+    static JSONArray readGames(Context c, String rom) {
+        try {
+            File f = gamesFile(c, rom);
+            if (!f.isFile()) return new JSONArray();
+            return new JSONArray(new String(RomCheck.readAll(new java.io.FileInputStream(f)), "UTF-8"));
+        } catch (Exception e) { return new JSONArray(); }
+    }
+
+    /** Earlier games of this table that still have a score to submit, newest first. */
+    public static List<Game> savedGames(Context c, String rom) {
+        List<Game> out = new ArrayList<Game>();
+        JSONArray a = readGames(c, rom);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o == null) continue;
+            JSONArray sc = o.optJSONArray("scores"), sub = o.optJSONArray("submitted"), fr = o.optJSONArray("frames");
+            if (sc == null || fr == null) continue;
+            long[] s = new long[sc.length()];
+            for (int k = 0; k < s.length; k++) s[k] = sc.optLong(k);
+            Game g = new Game(rom, o.optString("title"), s);
+            g.id = o.optString("id");
+            g.at = o.optLong("at");
+            for (int k = 0; k < s.length; k++) g.submitted[k] = sub != null && sub.optBoolean(k);
+            if (!g.open()) continue;
+            g.fw = o.optInt("fw"); g.fh = o.optInt("fh");
+            for (int k = 0; k < fr.length(); k++) {
+                Bitmap b = fromPng(fr.optString(k));
+                if (b == null) continue;
+                int[] px = new int[b.getWidth() * b.getHeight()];
+                b.getPixels(px, 0, b.getWidth(), 0, 0, b.getWidth(), b.getHeight());
+                g.fw = b.getWidth(); g.fh = b.getHeight();
+                g.frames.add(px);
+            }
+            g.autoFrame = Math.min(Math.max(0, o.optInt("auto")), Math.max(0, g.frames.size() - 1));
+            out.add(g);
+        }
+        return out;
+    }
+
+    /** Marks a player's score of a kept game as submitted. */
+    static synchronized void markSubmitted(Context c, Game g, int player) {
+        try {
+            JSONArray a = readGames(c, g.rom);
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                if (o != null && o.optString("id").equals(g.id)) { o.optJSONArray("submitted").put(player, true); }
+            }
+            File f = gamesFile(c, g.rom);
+            if (!f.isFile()) return;
+            java.io.FileOutputStream fo = new java.io.FileOutputStream(f);
+            fo.write(a.toString().getBytes("UTF-8"));
+            fo.close();
+        } catch (Exception ignored) {}
     }
 
     // ================================================================== storage
@@ -344,7 +465,8 @@ public final class HighScores {
             a.put(o);
             JSONObject games = new JSONObject(prefs(c).getString("localGames", "{}"));
             games.put(p.rom, p.game);
-            prefs(c).edit().putString("local:" + p.rom, a.toString()).putString("localGames", games.toString()).apply();
+            prefs(c).edit().putString("local:" + p.rom, a.toString()).putString("localGames", games.toString()).commit();
+            ScoreBackup.changed(c);
         } catch (Exception ignored) {}
     }
 
@@ -449,6 +571,14 @@ public final class HighScores {
             p.dmd = str(f, "dmd");
             if (p.dmd.length() == 0) continue;
             try { p.score = Long.parseLong(f.optJSONObject("score").optString("integerValue", "0")); } catch (Exception ignored) {}
+            JSONObject at = f.optJSONObject("at");
+            if (at != null) {
+                try {
+                    java.text.SimpleDateFormat iso = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US);
+                    iso.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                    p.at = iso.parse(at.optString("timestampValue").substring(0, 19)).getTime();
+                } catch (Exception ignored) {}
+            }
             out.add(p);
         }
         sort(out);
@@ -509,7 +639,7 @@ public final class HighScores {
         final LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
         col.addView(Ui.text(a, "Submit your score", 19, Ui.INK, true));
-        col.addView(Ui.text(a, "Check that the score below is the one on the DMD.", 13, Ui.MUTE, false), Ui.fullWidth(a, 2));
+        col.addView(Ui.text(a, "Check that the score below is the one on the DMD" + (g.endedAt == 0 ? " (game of " + when(g.at) + ")." : "."), 13, Ui.MUTE, false), Ui.fullWidth(a, 2));
 
         final int[] frame = {g.autoFrame};
         final FrameLayout imgBox = new FrameLayout(a);
@@ -527,7 +657,7 @@ public final class HighScores {
         imgRow.addView(imgBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT) {{ leftMargin = Ui.px(a, 6); rightMargin = Ui.px(a, 6); }});
         imgRow.addView(Ui.chip(a, "▶", false, new Runnable() { public void run() { if (frame[0] < g.frames.size() - 1) { frame[0]++; showFrame.run(); } } }));
         col.addView(imgRow, Ui.fullWidth(a, 10));
-        if (g.frames.size() > 1) col.addView(Ui.text(a, "Not showing your score? Use ◀ ▶ for another moment from the end of the game.", 12, Ui.FAINT, false), Ui.fullWidth(a, 4));
+        if (g.frames.size() > 1) col.addView(Ui.text(a, "This is the DMD right now. Not showing your score? Use ◀ ▶ to go back through the end of the game.", 12, Ui.FAINT, false), Ui.fullWidth(a, 4));
 
         // player
         final int[] player = {0};
@@ -553,6 +683,7 @@ public final class HighScores {
         String lastIni = prefs(a).getString("initials", "AAA");
         final char[] ini = (lastIni + "AAA").substring(0, 3).toCharArray();
         final String abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ";
+        final TextView[] letters = new TextView[3];
         LinearLayout iniRow = new LinearLayout(a);
         iniRow.setGravity(Gravity.CENTER);
         for (int i = 0; i < 3; i++) {
@@ -562,13 +693,29 @@ public final class HighScores {
             box.setGravity(Gravity.CENTER_HORIZONTAL);
             final TextView letter = Ui.text(a, String.valueOf(ini[k]), 30, Ui.ACCENT, true);
             letter.setGravity(Gravity.CENTER);
+            letters[k] = letter;
             box.addView(Ui.chip(a, "▲", false, new Runnable() { public void run() {
-                ini[k] = abc.charAt((abc.indexOf(ini[k]) + 1 + abc.length()) % abc.length()); letter.setText(String.valueOf(ini[k])); } }));
+                ini[k] = abc.charAt((abc.indexOf(ini[k]) - 1 + abc.length()) % abc.length()); letter.setText(String.valueOf(ini[k])); } }));
             box.addView(letter, new LinearLayout.LayoutParams(Ui.px(a, 56), Ui.px(a, 52)));
             box.addView(Ui.chip(a, "▼", false, new Runnable() { public void run() {
-                ini[k] = abc.charAt((abc.indexOf(ini[k]) - 1 + abc.length()) % abc.length()); letter.setText(String.valueOf(ini[k])); } }));
+                ini[k] = abc.charAt((abc.indexOf(ini[k]) + 1) % abc.length()); letter.setText(String.valueOf(ini[k])); } }));
             iniRow.addView(box);
         }
+        // or type them
+        iniRow.addView(Ui.chip(a, "⌨ Type", false, new Runnable() { public void run() {
+            final android.widget.EditText et = new android.widget.EditText(a);
+            et.setSingleLine(true);
+            et.setTextColor(Ui.INK);
+            et.setTextSize(24);
+            et.setText(new String(ini).trim());
+            et.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.AllCaps(), new android.text.InputFilter.LengthFilter(3)});
+            et.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+            Ui.popup(a, "Your initials", "Up to 3 letters or numbers.", et, "OK", new Runnable() { public void run() {
+                String s = (et.getText().toString().toUpperCase(Locale.US).replaceAll("[^A-Z0-9]", "") + "   ").substring(0, 3);
+                for (int i = 0; i < 3; i++) { ini[i] = s.charAt(i); letters[i].setText(String.valueOf(ini[i])); }
+            } }, "Cancel", null);
+            et.requestFocus();
+        } }));
         col.addView(Ui.text(a, "Your initials", 14, Ui.MUTE, false), Ui.fullWidth(a, 12));
         col.addView(iniRow, Ui.fullWidth(a, 4));
 
@@ -583,6 +730,7 @@ public final class HighScores {
             final int pl = player[0];
             if (g.submitted[pl]) { Ui.toast(a, "Player " + (pl + 1) + "'s score is already submitted."); return; }
             g.submitted[pl] = true;
+            markSubmitted(a, g, pl);
             prefs(a).edit().putString("initials", initials).putBoolean("postWorld", toWorld[0]).apply();
             final Posted p = new Posted();
             p.rom = g.rom; p.game = g.title; p.initials = initials; p.score = g.scores[pl]; p.player = pl + 1;
@@ -595,6 +743,7 @@ public final class HighScores {
             } }).start();
             else Ui.toast(a, "Saved to My scores");
             if (done != null) done.run();
+            ScoreBackup.offerOnce(a);
         } }), new LinearLayout.LayoutParams(0, Ui.px(a, 52), 1));
         buttons.addView(new View(a), new LinearLayout.LayoutParams(Ui.px(a, 8), 1));
         buttons.addView(Ui.button(a, "Not now", false, done), new LinearLayout.LayoutParams(0, Ui.px(a, 52), 1));
@@ -632,12 +781,27 @@ public final class HighScores {
         return col;
     }
 
+    static String when(long at) {
+        if (at <= 0) return "";
+        return java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(new java.util.Date(at));
+    }
+
     static View row(final Activity a, final Posted p, int rank) {
         LinearLayout r = new LinearLayout(a);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(0, Ui.px(a, 5), 0, Ui.px(a, 5));
-        r.addView(Ui.text(a, "#" + rank, 14, Ui.MUTE, false), new LinearLayout.LayoutParams(Ui.px(a, 44), ViewGroup.LayoutParams.WRAP_CONTENT));
-        r.addView(Ui.text(a, p.initials, 15, Ui.INK, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        r.addView(Ui.text(a, "#" + rank, 14, Ui.MUTE, false), new LinearLayout.LayoutParams(Ui.px(a, 40), ViewGroup.LayoutParams.WRAP_CONTENT));
+        // a small picture of the DMD the score was confirmed on
+        Bitmap thumb = p.dmd.length() > 0 ? fromPng(p.dmd) : null;
+        View tv = dmdImage(a, thumb, Ui.px(a, 72));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(Ui.px(a, 72), Ui.px(a, 18));
+        tlp.rightMargin = Ui.px(a, 10);
+        r.addView(tv, tlp);
+        LinearLayout who = new LinearLayout(a);
+        who.setOrientation(LinearLayout.VERTICAL);
+        who.addView(Ui.text(a, p.initials, 15, Ui.INK, true));
+        if (p.at > 0) who.addView(Ui.text(a, when(p.at), 11, Ui.FAINT, false));
+        r.addView(who, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         r.addView(Ui.text(a, fmt(p.score), 15, Ui.INK, true));
         if (p.dmd.length() > 0) {
             r.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
@@ -731,10 +895,13 @@ public final class HighScores {
             card.setPadding(Ui.px(a, 14), Ui.px(a, 10), Ui.px(a, 14), Ui.px(a, 10));
             LinearLayout r = new LinearLayout(a);
             r.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(Ui.px(a, 88), Ui.px(a, 22));
+            tlp.rightMargin = Ui.px(a, 12);
+            r.addView(dmdImage(a, b.dmd.length() > 0 ? fromPng(b.dmd) : null, Ui.px(a, 88)), tlp);
             LinearLayout names = new LinearLayout(a);
             names.setOrientation(LinearLayout.VERTICAL);
             names.addView(Ui.text(a, b.game.length() > 0 ? b.game : b.rom, 15, Ui.INK, true));
-            names.addView(Ui.text(a, b.initials + " · " + java.text.DateFormat.getDateInstance().format(new java.util.Date(b.at)), 12, Ui.MUTE, false));
+            names.addView(Ui.text(a, b.initials + " · " + when(b.at), 12, Ui.MUTE, false));
             r.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             r.addView(Ui.text(a, fmt(b.score), 16, Ui.INK, true));
             card.addView(r);

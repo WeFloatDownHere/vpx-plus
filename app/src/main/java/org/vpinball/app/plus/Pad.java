@@ -109,6 +109,7 @@ public final class Pad {
         return new Drawable() {
             final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override public void draw(Canvas cv) {
+                if (!usingPad) return;
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(Ui.px(c, 3));
                 p.setColor(RING);
@@ -126,6 +127,7 @@ public final class Pad {
         s.addState(new int[]{android.R.attr.state_focused}, new Drawable() {
             final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override public void draw(Canvas cv) {
+                if (!usingPad) return;
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(Ui.px(c, 3));
                 p.setColor(RING);
@@ -146,6 +148,36 @@ public final class Pad {
     private static java.lang.ref.WeakReference<View> sel;
     private static final java.util.WeakHashMap<View, Drawable> oldFg = new java.util.WeakHashMap<View, Drawable>();
 
+    /** The ring only shows while the controller is being used; a touch on the screen hides it again. */
+    static volatile boolean usingPad;
+
+    /** A controller key or stick was used. */
+    public static void padUsed(android.app.Activity a) {
+        if (usingPad) return;
+        usingPad = true;
+        refreshRings(a);
+    }
+
+    /** The screen was touched. */
+    public static void touched(android.app.Activity a) {
+        if (!usingPad) return;
+        usingPad = false;
+        refreshRings(a);
+    }
+
+    static void refreshRings(android.app.Activity a) {
+        View s = sel == null ? null : sel.get();
+        if (s != null) s.invalidate();
+        View f = a == null ? null : a.getCurrentFocus();
+        if (f != null) f.invalidate();
+        if (a != null) invalidateAll(a.getWindow().getDecorView());
+    }
+
+    static void invalidateAll(View v) {
+        v.invalidate();
+        if (v instanceof ViewGroup) { ViewGroup g = (ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) invalidateAll(g.getChildAt(i)); }
+    }
+
     /** The colour of the controller selection ring: bright and different from every theme's accent. */
     public static final int RING = 0xFFFFD740;
 
@@ -153,6 +185,7 @@ public final class Pad {
         return new Drawable() {
             final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override public void draw(Canvas cv) {
+                if (!usingPad) return;
                 android.graphics.Rect b = getBounds();
                 float r = Ui.px(c, 14);
                 p.setStyle(Paint.Style.FILL);

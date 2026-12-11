@@ -114,6 +114,25 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
 
     @Override public void setRequestedOrientation(int requested) { super.setRequestedOrientation(orientation(this, requested)); }
 
+    private long waitStarted;
+    private final Runnable waitEngine = new Runnable() { public void run() {
+        boolean busy;
+        try { busy = org.vpinball.app.jni.VPlusJNI.IsLoading(); } catch (Throwable t) { busy = false; }
+        if (busy && android.os.SystemClock.uptimeMillis() - waitStarted < 90000) { getWindow().getDecorView().postDelayed(this, 120); return; }
+        tableShown();
+    } };
+
+    private void tableShown() {
+        if (loading != null) {
+            final View l = loading;
+            loading = null;
+            l.animate().alpha(0f).setDuration(250).withEndAction(new Runnable() { public void run() {
+                if (l.getParent() != null) ((ViewGroup) l.getParent()).removeView(l);
+            } }).start();
+        }
+        if (overlay != null) overlay.onTableReady();
+    }
+
     @Override public void onEngineEvent(int event, int progress) {
         switch (event) {
             case Engine.EV_SCRIPT:
@@ -125,14 +144,10 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
                 }
                 break;
             case Engine.EV_READY:
-                if (loading != null) {
-                    final View l = loading;
-                    loading = null;
-                    l.animate().alpha(0f).setDuration(250).withEndAction(new Runnable() { public void run() {
-                        if (l.getParent() != null) ((ViewGroup) l.getParent()).removeView(l);
-                    } }).start();
-                }
-                if (overlay != null) overlay.onTableReady();
+                // one loading screen: ours stays up while the engine finishes its own start-up
+                if (loadingText != null) loadingText.setText("Starting the table…");
+                waitStarted = android.os.SystemClock.uptimeMillis();
+                waitEngine.run();
                 break;
             case Engine.EV_FAILED:
                 Toast.makeText(this, "This table couldn't be started. Check that its files are complete.", Toast.LENGTH_LONG).show();
@@ -159,9 +174,14 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
     }
 
     /** Back opens the game menu; controller keys drive the menu while it is open (and never reach the game then). */
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) Pad.touched(this);
+        return super.dispatchTouchEvent(e);
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (overlay != null) {
-            if (Pad.isPadKey(e)) { Pad.remember(e.getDevice()); if (overlay.onPadKey(e)) return true; }
+            if (Pad.isPadKey(e)) { Pad.remember(e.getDevice()); if (overlay.menuOpen()) Pad.padUsed(this); if (overlay.onPadKey(e)) return true; }
             if (overlay.onKey(e)) return true;
         }
         return super.dispatchKeyEvent(e);
@@ -173,6 +193,7 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
         if (overlay != null && ((s & android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK
                 || (s & android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD)) {
             Pad.remember(e.getDevice());
+            if (overlay.menuOpen()) Pad.padUsed(this);
             if (overlay.onPadMotionEvent(e)) return true;
         }
         return super.dispatchGenericMotionEvent(e);

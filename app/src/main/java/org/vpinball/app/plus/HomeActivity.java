@@ -56,6 +56,7 @@ public final class HomeActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         Ui.applyTheme(this);
         super.onCreate(b);
+        ScoreBackup.restoreFromFile(this);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(SURFACE);
         LinearLayout rootL = new LinearLayout(this);
@@ -84,7 +85,13 @@ public final class HomeActivity extends Activity {
     }
 
     /** Controller: D-pad moves between items, A opens, B goes back, L1 / R1 switch tabs. */
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) Pad.touched(this);
+        return super.dispatchTouchEvent(e);
+    }
+
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        if (Pad.isPadKey(e)) Pad.padUsed(this);
         if (ready() && Pad.screenKey(this, e,
                 new Runnable() { public void run() { padTab(-1); } },
                 new Runnable() { public void run() { padTab(1); } })) return true;
@@ -445,6 +452,7 @@ public final class HomeActivity extends Activity {
                 lp.rightMargin = px(HomeActivity.this, 8);
                 chips.addView(c, lp);
             }
+            Pad.prepare(chips); // the same controller ring as everywhere else
         }
 
         boolean needsRom(Vpx.Table t) {
@@ -536,6 +544,7 @@ public final class HomeActivity extends Activity {
                 super(HomeActivity.this);
                 setOrientation(VERTICAL);
                 setBackground(round(SURFACE, EDGE, px(HomeActivity.this, 14), px(HomeActivity.this, 1)));
+                setFocusable(false); // the grid moves its ring over the cells
                 setPadding(px(HomeActivity.this, 6), px(HomeActivity.this, 6), px(HomeActivity.this, 6), px(HomeActivity.this, 10));
                 FrameLayout pic = new FrameLayout(HomeActivity.this);
                 img = new ImageView(HomeActivity.this);
@@ -571,8 +580,7 @@ public final class HomeActivity extends Activity {
                     startActivity(new Intent(HomeActivity.this, TableActivity.class).putExtra("base", t.base));
                 } });
                 setOnLongClickListener(new OnLongClickListener() { public boolean onLongClick(View v) {
-                    String err = Vpx.launch(HomeActivity.this, t);
-                    if (err != null) toast(HomeActivity.this, err);
+                    TableActions.show(HomeActivity.this, t, new Runnable() { public void run() { load(); } });
                     return true;
                 } });
             }

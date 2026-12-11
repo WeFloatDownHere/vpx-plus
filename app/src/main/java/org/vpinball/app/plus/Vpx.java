@@ -211,6 +211,13 @@ public final class Vpx {
         public String fileName() { return vpx.getName(); }
     }
 
+    /** The .vpx for a table name, or null. */
+    public static File tableFile(Context c, String base) {
+        File d = tablesDir(c);
+        File f = d == null ? null : childCI(d, base + ".vpx");
+        return f != null && f.isFile() ? f : null;
+    }
+
     public static List<Table> listTables(Context c) {
         List<Table> out = new ArrayList<Table>();
         File t = tablesDir(c);
@@ -218,12 +225,34 @@ public final class Vpx {
         if (files == null) return out;
         for (File f : files) {
             String n = f.getName();
-            if (f.isFile() && n.toLowerCase(Locale.US).endsWith(".vpx") && !n.startsWith(".")) out.add(new Table(f));
+            if (f.isFile() && n.toLowerCase(Locale.US).endsWith(".vpx") && !n.startsWith(".") && !isHidden(c, f)) out.add(new Table(f));
         }
         Collections.sort(out, new java.util.Comparator<Table>() {
             public int compare(Table a, Table b) { return a.base.compareToIgnoreCase(b.base); }
         });
         return out;
+    }
+
+    // ------------------------------------------------------------------ tables removed from the list (files kept)
+    /** Hidden until the file changes (a new download of it shows up again). */
+    static boolean isHidden(Context c, File f) {
+        long at = prefs(c).getLong("hidden:" + f.getName(), 0);
+        return at > 0 && f.lastModified() <= at;
+    }
+
+    public static void hide(Context c, File f) { prefs(c).edit().putLong("hidden:" + f.getName(), Math.max(System.currentTimeMillis(), f.lastModified())).apply(); }
+
+    public static List<String> hiddenNames(Context c) {
+        List<String> l = new ArrayList<String>();
+        for (String k : prefs(c).getAll().keySet()) if (k.startsWith("hidden:")) l.add(k.substring(7));
+        Collections.sort(l);
+        return l;
+    }
+
+    public static void unhideAll(Context c) {
+        SharedPreferences.Editor e = prefs(c).edit();
+        for (String k : prefs(c).getAll().keySet()) if (k.startsWith("hidden:")) e.remove(k);
+        e.apply();
     }
 
     // ------------------------------------------------------------------ favourites + stats
@@ -292,6 +321,7 @@ public final class Vpx {
         prefs(c).edit().putInt("plays:" + t.base, plays(c, t.base) + 1).putLong("last:" + t.base, System.currentTimeMillis())
           .putString("session", t.base).putLong("sessionStart", System.currentTimeMillis())
           .putString("sessionRom", rom == null ? "" : rom).putString("sessionGame", Meta.info(c, t.base).name).apply();
+        PlayCounts.record(c, Meta.info(c, t.base).name);
         Engine.prepareTable(c, t);
         Intent i = new Intent(a, PlayActivity.class);
         i.putExtra("path", t.vpx.getAbsolutePath());

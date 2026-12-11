@@ -43,6 +43,10 @@ for rom, path in idx.items():
             if gs['game_over'].get('invert'): g['go']['inv'] = True
             if 'player_count' in gs: g['pc'] = sub(gs['player_count'], 0, 0)
             entry['gs'] = g
+        if 'volume' in gs and gs['volume'].get('encoding') in ('int', 'bcd'):
+            vd = sub(gs['volume'], 0, 0)
+            vd['min'] = num(gs['volume'].get('min', 0)); vd['max'] = num(gs['volume'].get('max', 31))
+            entry['vol'] = vd
         if 'char_map' in md: entry['cm'] = md['char_map']
         mapidx[path] = len(maps); maps.append(entry)
     if mapidx[path] >= 0: roms[rom] = mapidx[path]

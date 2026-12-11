@@ -3,6 +3,7 @@
 
 #include "core/stdafx.h"
 #include <dlfcn.h>
+#include "physics/cabinet/NudgeHandler.h"
 #include <atomic>
 #include "core/extern.h"
 #include "parts/pintable.h"
@@ -351,6 +352,67 @@ JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_SetPreferMono(JNIEnv*,
       std::lock_guard lock(VPlus::srcMutex);
       if (VPlus::dmdSource) VPlus::dmdSource->Refresh();
    }, nullptr, false);
+}
+
+// True while the engine is still showing its own loading screen (VPX Plus keeps its loading screen up until then).
+JNIEXPORT jboolean JNICALL Java_org_vpinball_app_jni_VPlusJNI_IsLoading(JNIEnv*, jclass)
+{
+   Player* const p = g_pplayer;
+   return p && (p->m_isLoading || p->m_isStartupLoading) ? JNI_TRUE : JNI_FALSE;
+}
+
+// Lighting and nudge, live. what: 0 brightness (exposure 0..2), 1 tone style (0 Reinhard, 1 AgX, 2 Filmic, 3 Neutral),
+// 2 bloom off (0/1), 3 room light (0 table's own, 1 my level, 2 time of day), 4 my light level (0..1), 5 latitude,
+// 6 longitude, 7 nudge strength (0..2). The app keeps the values per table and sets them again at each start.
+JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_SetLight(JNIEnv*, jclass, jint what, jfloat value)
+{
+   RunOnMain([what, value]() {
+      Player* const p = g_pplayer;
+      if (!p || !p->m_renderer)
+         return;
+      Renderer* const r = p->m_renderer;
+      switch (what)
+      {
+      case 0: r->m_exposure = value; break;
+      case 1: r->m_toneMapper = static_cast<ToneMapper>((int)value); break;
+      case 2: r->m_bloomOff = value != 0.f; break;
+      case 3: r->m_sceneLighting.SetMode(static_cast<Renderer::SceneLighting::Mode>((int)value)); break;
+      case 4: r->m_sceneLighting.SetUserLightLevel(value); break;
+      case 5: r->m_sceneLighting.SetLatitude(value); break;
+      case 6: r->m_sceneLighting.SetLongitude(value); break;
+      case 7: if (p->m_pininput.m_nudgeHandler) p->m_pininput.m_nudgeHandler->SetKeyboardNudgeStrength(value); return;
+      default: return;
+      }
+      if (s_staticPrepassOff.exchange(1) == 0)
+         r->DisableStaticPrePass(true); // re-enabled by EndViewEdit when the player lets go
+      r->MarkShaderDirty();
+      if (p->m_ptable) p->m_ptable->FireOptionEvent(PinTable::OptionEventType::Changed);
+   });
+}
+
+// The current values of SetLight's 8 settings. False when no table is running.
+JNIEXPORT jboolean JNICALL Java_org_vpinball_app_jni_VPlusJNI_GetLight(JNIEnv* env, jclass, jfloatArray out)
+{
+   jfloat v[8] = {};
+   bool ok = false;
+   RunOnMain([&v, &ok]() {
+      Player* const p = g_pplayer;
+      if (!p || !p->m_renderer)
+         return;
+      Renderer* const r = p->m_renderer;
+      v[0] = r->m_exposure;
+      v[1] = (float)(int)r->m_toneMapper;
+      v[2] = r->m_bloomOff ? 1.f : 0.f;
+      v[3] = (float)(int)r->m_sceneLighting.GetMode();
+      v[4] = r->m_sceneLighting.GetUserLightLevel();
+      v[5] = r->m_sceneLighting.GetLatitude();
+      v[6] = r->m_sceneLighting.GetLongitude();
+      v[7] = p->m_pininput.m_nudgeHandler ? p->m_pininput.m_nudgeHandler->GetKeyboardNudgeStrength() : 1.f;
+      ok = true;
+   });
+   if (ok)
+      env->SetFloatArrayRegion(out, 0, 8, v);
+   return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 // Game sound volume, 0..100. which: 0 backglass (ROM / music), 1 playfield (mechanical sounds). Applied live and saved.

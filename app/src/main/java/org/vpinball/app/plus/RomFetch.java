@@ -44,15 +44,74 @@ public final class RomFetch {
 
     static SharedPreferences prefs(Context c) { return Vpx.prefs(c); }
 
-    public static boolean enabled(Context c) { return prefs(c).getBoolean("romDlOn", false) && accepted(c) && template(c).length() > 0; }
+    public static boolean enabled(Context c) { return prefs(c).getBoolean("romDlOn", false) && accepted(c) && !sources(c).isEmpty(); }
     public static boolean accepted(Context c) { return prefs(c).getBoolean("romDlAccepted", false); }
-    public static String template(Context c) { return prefs(c).getString("romDlUrl", ""); }
+    /** The first source (kept for older callers). */
+    public static String template(Context c) { java.util.List<String> s = sources(c); return s.isEmpty() ? "" : s.get(0); }
+
+    /** The player's ROM sources, tried in this order. */
+    public static java.util.List<String> sources(Context c) {
+        java.util.List<String> l = new java.util.ArrayList<String>();
+        try {
+            JSONArray a = new JSONArray(prefs(c).getString("romSources", "[]"));
+            for (int i = 0; i < a.length(); i++) if (a.optString(i).length() > 0) l.add(a.optString(i));
+        } catch (Exception ignored) {}
+        String old = prefs(c).getString("romDlUrl", "");
+        if (l.isEmpty() && old.length() > 0) { l.add(old); saveSources(c, l); prefs(c).edit().remove("romDlUrl").apply(); }
+        return l;
+    }
+
+    static void saveSources(Context c, java.util.List<String> l) {
+        JSONArray a = new JSONArray();
+        for (String s : l) a.put(s);
+        prefs(c).edit().putString("romSources", a.toString()).apply();
+    }
+
+    /** Adds a source after checking it. Returns null when added, else what is wrong with it. */
+    public static String addSource(Context c, String t) {
+        t = t == null ? "" : t.trim();
+        String err = checkTemplate(t);
+        if (err != null) return err;
+        java.util.List<String> l = sources(c);
+        if (l.contains(t)) return "That address is already in the list.";
+        l.add(t);
+        saveSources(c, l);
+        return null;
+    }
+
+    public static void removeSource(Context c, String t) {
+        java.util.List<String> l = sources(c);
+        l.remove(t);
+        saveSources(c, l);
+    }
+
+    public static void moveSource(Context c, String t, int step) {
+        java.util.List<String> l = sources(c);
+        int i = l.indexOf(t), j = i + step;
+        if (i < 0 || j < 0 || j >= l.size()) return;
+        l.set(i, l.get(j));
+        l.set(j, t);
+        saveSources(c, l);
+    }
+
+    /** ROM zips VPX Plus downloaded itself (so a bad one can be removed again). */
+    static boolean downloadedByUs(Context c, String rom) { return prefs(c).getBoolean("romAuto:" + rom.toLowerCase(Locale.US), false); }
+
+    /** Removes a ROM that VPX Plus downloaded and that turned out bad. Returns true when removed. */
+    public static boolean removeBad(Context c, String rom, String why) {
+        if (!downloadedByUs(c, rom)) return false;
+        java.io.File z = Vpx.romZip(c, rom);
+        if (z == null || !z.delete()) return false;
+        prefs(c).edit().remove("romAuto:" + rom.toLowerCase(Locale.US)).apply();
+        log(c, rom, false, "Removed the downloaded " + rom + ".zip: " + why);
+        return true;
+    }
 
     public static void setEnabled(Context c, boolean on) { prefs(c).edit().putBoolean("romDlOn", on).apply(); }
     public static void setAccepted(Context c) { prefs(c).edit().putBoolean("romDlAccepted", true).apply(); }
 
     /** Saves the template after checking it. Returns null when saved, else what is wrong with it. */
-    public static String saveTemplate(Context c, String t) {
+    public static String saveTemplate_unused(Context c, String t) {
         t = t == null ? "" : t.trim();
         if (t.length() > 0) {
             String err = checkTemplate(t);
@@ -118,8 +177,9 @@ public final class RomFetch {
      * Gets a missing ROM (and its parent ROM when it needs one) from the player's source. Runs in the background;
      * done is told the outcome. A ROM that is already there, or already downloading, isn't fetched again.
      */
-    public static void fetch(final Context c, final String rom, final Progress progress, final Done done) {
-        final String r = rom.toLowerCase(Locale.US);
+    public static void fetch(final Context c, final String romAnyCase, final Progress progress, final Done done) {
+        final String rom = romAnyCase.toLowerCase(Locale.US);
+        final String r = rom;
         synchronized (inFlight) {
             if (inFlight.contains(r)) { post(done, false, rom + " is already downloading."); return; }
             inFlight.add(r);
@@ -164,8 +224,6 @@ public final class RomFetch {
         try {
             String err = download(c, rom, tmp, progress);
             if (err != null) return err;
-            String bad = validate(c, rom, tmp);
-            if (bad != null) return bad;
             if (!install) return null;
             File romsDir = Inbox.dest(c).roms;
             if (!romsDir.isDirectory() && !romsDir.mkdirs()) return "Can't create the ROMs folder.";
@@ -173,6 +231,7 @@ public final class RomFetch {
             if (dst != null && dst.isFile() && RomCheck.crcs(dst, false) != null) return null; // a valid one appeared meanwhile: keep it
             if (dst == null) dst = new File(romsDir, rom + ".zip");
             Importer.copy(new java.io.FileInputStream(tmp), dst);
+            prefs(c).edit().putBoolean("romAuto:" + rom.toLowerCase(Locale.US), true).apply();
             return null;
         } finally {
             //noinspection ResultOfMethodCallIgnored
@@ -182,8 +241,25 @@ public final class RomFetch {
 
     /** Fetches the zip for a ROM to a file. Returns null when done, else the reason. */
     static String download(Context c, final String rom, File to, final Progress progress) {
-        String url = build(template(c), rom);
-        if (url == null) return "The ROM download address isn't valid. Check it in Settings ▸ ROM management.";
+        java.util.List<String> src = sources(c);
+        if (src.isEmpty()) return "No ROM source is set up (Settings ▸ ROM management).";
+        StringBuilder why = new StringBuilder();
+        for (String t : src) {
+            String err = downloadFrom(c, build(t, rom), rom, to, progress);
+            if (err == null) {
+                String bad = validate(c, rom, to);
+                if (bad == null) return null;
+                err = bad;
+            }
+            String host = t;
+            try { host = new URI(t.replace("{romname}", "x")).getHost(); } catch (Exception ignored) {}
+            why.append(why.length() == 0 ? "" : "\n").append("• ").append(host).append(": ").append(err);
+        }
+        return src.size() == 1 ? why.substring(2 + why.indexOf(": ")) : "None of your sources worked:\n" + why;
+    }
+
+    static String downloadFrom(Context c, String url, final String rom, File to, final Progress progress) {
+        if (url == null) return "The address isn't valid.";
         HttpURLConnection h = null;
         try {
             URL u = new URL(url);
@@ -252,13 +328,18 @@ public final class RomFetch {
     }
 
     /** Settings ▸ Test: downloads and checks a ROM without installing it. Done gets the outcome. */
-    public static void test(final Context c, final String rom, final Done done) {
+    public static void test(final Context c, final String source, final String romAnyCase, final Done done) {
+        final String rom = romAnyCase.toLowerCase(Locale.US);
         new Thread(new Runnable() { public void run() {
             String msg;
             boolean ok;
             try {
-                String url = build(template(c), rom);
-                String err = url == null ? "The address isn't valid." : downloadAndInstall(c, rom, null, false);
+                String url = build(source, rom);
+                File tmp = new File(c.getCacheDir(), "rom-test.part");
+                String err = url == null ? "The address isn't valid." : downloadFrom(c, url, rom, tmp, null);
+                if (err == null) err = validate(c, rom, tmp);
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
                 ok = err == null;
                 msg = ok ? "Works: " + url + " gave a valid " + rom + " zip." : (url != null ? url + "\n\n" : "") + err;
             } catch (Exception e) { ok = false; msg = e.getMessage(); }

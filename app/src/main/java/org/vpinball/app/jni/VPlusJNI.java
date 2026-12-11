@@ -22,6 +22,9 @@ public final class VPlusJNI {
     public static native void SetControllerLayout(boolean triggerFlippers, boolean applyNow);
     public static native String[] Controllers();
     public static native int GetVolume(int which);
+    public static native boolean IsLoading();
+    public static native void SetLight(int what, float value);
+    public static native boolean GetLight(float[] out);
     public static native byte[] ReadCpu(int address, int size);
     public static native void SetPreferMono(boolean mono);
     public static native void Resync(int surfaceW, int surfaceH);

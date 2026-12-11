@@ -37,6 +37,7 @@ public final class TableActivity extends Activity {
     private Bitmap heroArt;
     private boolean heroLoading;
     private RomCheck.Result romResult;
+    private List<String> roms;
     private boolean romChecking;
     private static final int PICK_ROM = 41;
 
@@ -77,11 +78,19 @@ public final class TableActivity extends Activity {
         if (romChecking) return;
         romChecking = true;
         new Thread(new Runnable() { public void run() {
-            final String r = scanned ? rom : Meta.scanRom(TableActivity.this, table.vpx);
-            final RomCheck.Result res = RomCheck.check(TableActivity.this, r == null ? "" : r);
+            final List<String> all = Meta.scanRoms(TableActivity.this, table.vpx);
+            final String r = all == null ? null : all.isEmpty() ? "" : all.get(0);
+            // the result shown is the first ROM with a problem (or the first ROM when all are fine)
+            RomCheck.Result first = RomCheck.check(TableActivity.this, r == null ? "" : r);
+            if (all != null) for (String x : all) {
+                RomCheck.Result rx = RomCheck.check(TableActivity.this, x);
+                if (rx.warn()) { first = rx; break; }
+            }
+            final RomCheck.Result res = first;
+            roms = all;
             ui.post(new Runnable() { public void run() {
                 romChecking = false;
-                rom = r; scanned = true; romResult = res;
+                rom = res.rom.length() > 0 ? res.rom : r; scanned = true; romResult = res;
                 if (isFinishing()) return;
                 render();
                 if (after != null) after.run();
@@ -92,7 +101,7 @@ public final class TableActivity extends Activity {
     /** Play: the ROM is fetched (from the player's source) or asked for first when it's missing. */
     void play() {
         if (romResult == null) { toast(this, "Checking the ROM…"); checkRom(new Runnable() { public void run() { play(); } }); return; }
-        RomUi.ensure(this, rom, new Runnable() { public void run() { launch(); } });
+        RomUi.ensure(this, roms, new Runnable() { public void run() { launch(); } });
     }
 
     void launch() {
@@ -120,7 +129,13 @@ public final class TableActivity extends Activity {
     }
 
 
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) Pad.touched(this);
+        return super.dispatchTouchEvent(e);
+    }
+
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        if (Pad.isPadKey(e)) Pad.padUsed(this);
         if (Pad.screenKey(this, e, null, null)) return true;
         return super.dispatchKeyEvent(e);
     }
@@ -194,7 +209,7 @@ public final class TableActivity extends Activity {
             LinearLayout br = new LinearLayout(this);
             if (RomFetch.enabled(this)) {
                 br.addView(button(this, "Download now", true, new Runnable() { public void run() {
-                    RomUi.ensure(TableActivity.this, rom, new Runnable() { public void run() { romResult = null; checkRom(null); } });
+                    RomUi.ensure(TableActivity.this, roms, new Runnable() { public void run() { romResult = null; checkRom(null); } });
                 } }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(this, 46)) {{ rightMargin = px(TableActivity.this, 8); }});
             }
             br.addView(button(this, "Add ROM file", false, new Runnable() { public void run() { pickRom(); } }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(this, 46)));
@@ -245,6 +260,9 @@ public final class TableActivity extends Activity {
         // reset
         LinearLayout danger = new LinearLayout(this);
         danger.setOrientation(LinearLayout.VERTICAL);
+        danger.addView(button(this, "Remove or delete this table…", false, new Runnable() { public void run() {
+            TableActions.remove(TableActivity.this, table, new Runnable() { public void run() { finish(); } });
+        } }), fullWidth(this, 8));
         danger.addView(button(this, "Reset camera only", false, new Runnable() { public void run() {
             confirm(TableActivity.this, "Reset camera?", "Removes saved camera changes for every view of this table, including ones saved from the in-game menu. Fixes a table that looks tilted, zoomed or off-center.", "Reset", new Runnable() { public void run() {
                 ini.removePrefix("TableOverride", "ViewDT"); ini.removePrefix("TableOverride", "ViewCab"); ini.removePrefix("TableOverride", "ViewFSS");
@@ -278,7 +296,7 @@ public final class TableActivity extends Activity {
         r.setPadding(0, px(this, 10), 0, px(this, 10));
         r.addView(text(this, title, 16, color == BAD ? BAD : INK, true));
         TextView d = text(this, detail, 13, color == GOOD ? GOOD : MUTE, false);
-        d.setTextIsSelectable(true);
+        d.setTextIsSelectable(false);
         r.addView(d);
         parent.addView(r);
     }

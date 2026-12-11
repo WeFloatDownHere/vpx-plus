@@ -182,6 +182,27 @@ public final class Catalog {
     }
 
     // ================================================================== list
+    /** Famous machines, for the Classics list (matched by name against the catalogue). */
+    static final String[] CLASSICS = {
+        "Attack from Mars", "Medieval Madness", "Twilight Zone", "The Addams Family", "Monster Bash", "Theatre of Magic",
+        "Indiana Jones The Pinball Adventure", "Star Trek The Next Generation", "Cirqus Voltaire", "Scared Stiff",
+        "Tales of the Arabian Nights", "FunHouse", "White Water", "Black Knight", "Fire!", "Junk Yard",
+        "Creature from the Black Lagoon", "Terminator 2 Judgment Day", "The Getaway High Speed II", "High Speed",
+        "Pin-Bot", "Taxi", "Whirlwind", "Earthshaker", "Cyclone", "Elvira and the Party Monsters", "Haunted House",
+        "Eight Ball Deluxe", "Xenon", "Centaur", "Paragon", "Flash Gordon", "Fathom", "Gorgar", "Firepower", "Doctor Who",
+        "Bram Stoker's Dracula", "Lord of the Rings", "The Simpsons Pinball Party", "The Champion Pub", "Revenge from Mars",
+        "Safe Cracker", "Congo", "Who Dunnit", "Demolition Man", "Judge Dredd", "Star Wars", "Jurassic Park", "Fish Tales",
+        "Hurricane", "The Shadow", "Space Station", "Swords of Fury", "Bride of Pin-Bot", "Comet", "Space Shuttle",
+        "Flash", "Seawitch", "Captain Fantastic and the Brown Dirt Cowboy", "Gold Wings"};
+
+    static final String[] MODES = {"Browse", "A–Z", "Classics", "For you", "Most played", "Makers & eras"};
+    static final String[] MAKERS = {"Williams", "Bally", "Stern", "Gottlieb", "Data East", "Sega", "Midway", "Capcom", "Premier", "Zaccaria", "Original"};
+    static final String[] ERAS = {"Electro-mechanical", "Solid state (1977–1990)", "DMD era (1991–2000)", "Modern (2001 on)"};
+
+    /**
+     * The Find tab. Lists fill in as you scroll (no pages, no "show more"); several ways in: search and filters,
+     * A–Z, famous classics, picks based on what you play, what's played most in VPX Plus, makers and eras.
+     */
     public static View build(final Activity a) {
         final LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -198,47 +219,114 @@ public final class Catalog {
         search.setMinHeight(px(a, 48));
         col.addView(search, fullWidth(a, 12));
 
-        final Ui.Flow chips = new Ui.Flow(a);
-        col.addView(chips, fullWidth(a, 8));
+        final Ui.Flow modes = new Ui.Flow(a);
+        col.addView(modes, fullWidth(a, 8));
+        final Ui.Flow sub = new Ui.Flow(a);
+        col.addView(sub, fullWidth(a, 6));
+        final TextView about = text(a, "", 13, FAINT, false);
+        col.addView(about, fullWidth(a, 4));
         final LinearLayout list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
         col.addView(list, fullWidth(a, 8));
         final TextView status = text(a, "Loading the catalog…", 14, MUTE, false);
         list.addView(status);
 
-        final String[] filter = {Vpx.prefs(a).getString("catFilter", "VPX tables")};
+        final android.content.SharedPreferences prefs = Vpx.prefs(a);
+        final String[] mode = {prefs.getString("findMode", "Browse")};
+        final String[] filter = {prefs.getString("catFilter", "VPX tables")};
+        final String[] letter = {prefs.getString("findLetter", "A")};
+        final String[] maker = {prefs.getString("findMaker", "Williams")};
         final List<Game>[] all = new List[]{null};
+        final List<Game> shown = new ArrayList<Game>();
+        final int[] added = {0};
+        final Set<String>[] mine = new Set[]{new HashSet<String>()};
         final Runnable[] apply = new Runnable[1];
-        final Runnable buildChips = new Runnable() { public void run() {
-            chips.removeAllViews();
-            for (final String f : new String[]{"VPX tables", "Not in my library", "Solid state", "Electro-mechanical", "Everything"}) {
-                chips.addView(chip(a, f, f.equals(filter[0]), new Runnable() { public void run() {
-                    filter[0] = f;
-                    Vpx.prefs(a).edit().putString("catFilter", f).apply();
-                    run2(apply[0]);
-                } }));
-            }
+
+        // adds the next rows; called again as the list nears the bottom of the screen
+        final Runnable more = new Runnable() { public void run() {
+            int to = Math.min(shown.size(), added[0] + 40);
+            for (int i = added[0]; i < to; i++) list.addView(row(a, shown.get(i), owned(mine[0], shown.get(i))), fullWidth(a, 8));
+            added[0] = to;
+            Pad.prepare(list);
         } };
+        col.getViewTreeObserver().addOnScrollChangedListener(new android.view.ViewTreeObserver.OnScrollChangedListener() {
+            public void onScrollChanged() {
+                if (!col.isAttachedToWindow() || added[0] >= shown.size() || list.getChildCount() == 0) return;
+                int[] xy = new int[2];
+                list.getChildAt(list.getChildCount() - 1).getLocationOnScreen(xy);
+                if (xy[1] < a.getResources().getDisplayMetrics().heightPixels * 2) more.run();
+            }
+        });
+
+        final Runnable buildChips = new Runnable() { public void run() {
+            modes.removeAllViews();
+            for (final String m : MODES) modes.addView(chip(a, m, m.equals(mode[0]), new Runnable() { public void run() {
+                mode[0] = m; prefs.edit().putString("findMode", m).apply(); apply[0].run();
+            } }));
+            sub.removeAllViews();
+            if (mode[0].equals("Browse")) {
+                for (final String f : new String[]{"VPX tables", "Not in my library", "Solid state", "Electro-mechanical", "Everything"})
+                    sub.addView(chip(a, f, f.equals(filter[0]), new Runnable() { public void run() {
+                        filter[0] = f; prefs.edit().putString("catFilter", f).apply(); apply[0].run(); } }));
+            } else if (mode[0].equals("A–Z")) {
+                for (char ch = 'A'; ch <= 'Z'; ch++) {
+                    final String l = String.valueOf(ch);
+                    sub.addView(chip(a, l, l.equals(letter[0]), new Runnable() { public void run() {
+                        letter[0] = l; prefs.edit().putString("findLetter", l).apply(); apply[0].run(); } }));
+                }
+                sub.addView(chip(a, "#", "#".equals(letter[0]), new Runnable() { public void run() {
+                    letter[0] = "#"; prefs.edit().putString("findLetter", "#").apply(); apply[0].run(); } }));
+            } else if (mode[0].equals("Makers & eras")) {
+                for (final String m : MAKERS) sub.addView(chip(a, m, m.equals(maker[0]), new Runnable() { public void run() {
+                    maker[0] = m; prefs.edit().putString("findMaker", m).apply(); apply[0].run(); } }));
+                for (final String m : ERAS) sub.addView(chip(a, m, m.equals(maker[0]), new Runnable() { public void run() {
+                    maker[0] = m; prefs.edit().putString("findMaker", m).apply(); apply[0].run(); } }));
+            }
+            Pad.prepare(modes);
+            Pad.prepare(sub);
+        } };
+
         apply[0] = new Runnable() { public void run() {
             buildChips.run();
             if (all[0] == null) return;
-            String q = search.getText().toString().trim().toLowerCase(Locale.US);
-            Set<String> mine = libraryNames(a);
-            List<Game> shown = new ArrayList<Game>();
-            for (Game g : all[0]) {
-                if (q.length() > 0 && !g.search.contains(q)) continue;
-                String f = filter[0];
-                if (f.equals("VPX tables") && !g.vpx) continue;
-                if (f.equals("Not in my library") && (!g.vpx || owned(mine, g))) continue;
-                if (f.equals("Solid state") && !(g.vpx && "SS".equals(g.type))) continue;
-                if (f.equals("Electro-mechanical") && !(g.vpx && "EM".equals(g.type))) continue;
-                shown.add(g);
+            final String q = search.getText().toString().trim().toLowerCase(Locale.US);
+            mine[0] = libraryNames(a);
+            String m = mode[0];
+            if (m.equals("Most played")) { mostPlayed(a, all[0], q, list, shown, added, about, more); return; }
+            List<Game> base = new ArrayList<Game>();
+            String note = "";
+            if (m.equals("Classics")) {
+                note = "Famous machines everyone should play.";
+                for (String n : CLASSICS) { Game x = byName(all[0], n); if (x != null && !base.contains(x)) base.add(x); }
+            } else if (m.equals("For you")) {
+                base = forYou(a, all[0], mine[0]);
+                note = base.isEmpty() ? "Play a few tables first: picks here follow the makers and years you play most." : "Picked from the makers and years you play most.";
+            } else {
+                for (Game x : all[0]) {
+                    if (!x.vpx && !(m.equals("Browse") && filter[0].equals("Everything"))) continue;
+                    if (m.equals("Browse")) {
+                        String f = filter[0];
+                        if (f.equals("Not in my library") && owned(mine[0], x)) continue;
+                        if (f.equals("Solid state") && !"SS".equals(x.type)) continue;
+                        if (f.equals("Electro-mechanical") && !"EM".equals(x.type)) continue;
+                    } else if (m.equals("A–Z")) {
+                        char c0 = x.name.length() == 0 ? '#' : Character.toUpperCase(sortName(x.name).charAt(0));
+                        boolean isLetter = c0 >= 'A' && c0 <= 'Z';
+                        if (letter[0].equals("#") ? isLetter : (!isLetter || c0 != letter[0].charAt(0))) continue;
+                    } else if (m.equals("Makers & eras")) {
+                        if (!inGroup(x, maker[0])) continue;
+                    }
+                    base.add(x);
+                }
+                if (m.equals("A–Z")) Collections.sort(base, new Comparator<Game>() { public int compare(Game p, Game q2) { return sortName(p.name).compareToIgnoreCase(sortName(q2.name)); } });
             }
+            shown.clear();
+            for (Game x : base) if (q.length() == 0 || x.search.contains(q)) shown.add(x);
+            about.setText(note);
             list.removeAllViews();
             list.addView(text(a, shown.size() + (shown.size() == 1 ? " table" : " tables"), 13, FAINT, false));
-            int limit = Math.min(shown.size(), 150);
-            for (int i = 0; i < limit; i++) list.addView(row(a, shown.get(i), owned(mine, shown.get(i))), fullWidth(a, 8));
-            if (shown.size() > limit) list.addView(text(a, "Showing the first " + limit + ". Search to narrow it down.", 13, MUTE, false), fullWidth(a, 10));
+            added[0] = 0;
+            more.run();
         } };
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int x, int y, int z) {}
@@ -248,8 +336,8 @@ public final class Catalog {
         buildChips.run();
         io.execute(new Runnable() { public void run() {
             try {
-                final List<Game> g = load(a, false);
-                ui.post(new Runnable() { public void run() { all[0] = g; apply[0].run(); } });
+                final List<Game> gl = load(a, false);
+                ui.post(new Runnable() { public void run() { all[0] = gl; apply[0].run(); } });
             } catch (final Exception e) {
                 ui.post(new Runnable() { public void run() {
                     status.setText("Couldn't load the catalog. Check your internet connection and open this tab again.");
@@ -257,6 +345,78 @@ public final class Catalog {
             }
         } });
         return col;
+    }
+
+    /** Name for A–Z: without a leading "The ". */
+    static String sortName(String n) { return n.regionMatches(true, 0, "The ", 0, 4) ? n.substring(4) : n; }
+
+    static Game byName(List<Game> all, String name) {
+        String n = norm(name);
+        Game starts = null;
+        for (Game x : all) {
+            if (!x.vpx) continue;
+            String xn = norm(x.name);
+            if (xn.equals(n) || norm(sortName(x.name)).equals(norm(sortName(name)))) return x;
+            if (starts == null && xn.startsWith(n)) starts = x;
+        }
+        return starts;
+    }
+
+    static boolean inGroup(Game x, String group) {
+        if (group.equals("Original")) return x.manufacturer.toLowerCase(Locale.US).contains("original");
+        if (group.equals("Electro-mechanical")) return "EM".equals(x.type);
+        if (group.startsWith("Solid state")) return "SS".equals(x.type) && x.year >= 1977 && x.year <= 1990;
+        if (group.startsWith("DMD era")) return x.year >= 1991 && x.year <= 2000 && !x.manufacturer.toLowerCase(Locale.US).contains("original");
+        if (group.startsWith("Modern")) return x.year >= 2001 && !x.manufacturer.toLowerCase(Locale.US).contains("original");
+        return x.manufacturer.toLowerCase(Locale.US).startsWith(group.toLowerCase(Locale.US));
+    }
+
+    /** Tables like the ones played most: same makers and decades, not already in the library. */
+    static List<Game> forYou(Context c, List<Game> all, Set<String> mine) {
+        java.util.Map<String, Integer> makers = new java.util.HashMap<String, Integer>();
+        java.util.Map<Integer, Integer> decades = new java.util.HashMap<Integer, Integer>();
+        int total = 0;
+        for (Vpx.Table t : Vpx.listTables(c)) {
+            int plays = Vpx.plays(c, t.base);
+            if (plays == 0) continue;
+            Meta.Info i = Meta.info(c, t.base);
+            Game g = byName(all, i.name);
+            if (g == null) continue;
+            makers.put(g.manufacturer, (makers.containsKey(g.manufacturer) ? makers.get(g.manufacturer) : 0) + plays);
+            if (g.year > 0) decades.put(g.year / 10, (decades.containsKey(g.year / 10) ? decades.get(g.year / 10) : 0) + plays);
+            total += plays;
+        }
+        List<Game> out = new ArrayList<Game>();
+        if (total == 0) return out;
+        final java.util.Map<Game, Integer> score = new java.util.HashMap<Game, Integer>();
+        for (Game g : all) {
+            if (!g.vpx || owned(mine, g)) continue;
+            int s = (makers.containsKey(g.manufacturer) ? makers.get(g.manufacturer) * 2 : 0) + (g.year > 0 && decades.containsKey(g.year / 10) ? decades.get(g.year / 10) : 0);
+            if (s > 0) { score.put(g, s); out.add(g); }
+        }
+        Collections.sort(out, new Comparator<Game>() { public int compare(Game p, Game q) { return score.get(q) - score.get(p); } });
+        return out.size() > 60 ? new ArrayList<Game>(out.subList(0, 60)) : out;
+    }
+
+    /** "Most played on VPX Plus": the anonymous play counts in the world board's database. */
+    static void mostPlayed(final Activity a, final List<Game> all, final String q, final LinearLayout list, final List<Game> shown, final int[] added, final TextView about, final Runnable more) {
+        list.removeAllViews();
+        list.addView(text(a, "Loading…", 13, FAINT, false));
+        about.setText("What VPX Plus players play the most.");
+        io.execute(new Runnable() { public void run() {
+            List<String> names = null;
+            try { names = PlayCounts.top(a, 60); } catch (Exception ignored) {}
+            final List<String> fn = names;
+            ui.post(new Runnable() { public void run() {
+                list.removeAllViews();
+                if (fn == null) { list.addView(text(a, "Can't load this right now (no internet?).", 13, MUTE, false)); return; }
+                shown.clear();
+                for (String n : fn) { Game x = byName(all, n); if (x != null && !shown.contains(x) && (q.length() == 0 || x.search.contains(q))) shown.add(x); }
+                if (shown.isEmpty()) list.addView(text(a, "Nothing yet: it fills up as people play.", 13, MUTE, false));
+                added[0] = 0;
+                more.run();
+            } });
+        } });
     }
 
     static void run2(Runnable r) { r.run(); }
@@ -279,7 +439,7 @@ public final class Catalog {
         img.setBackground(round(0xFF0D0A08, 0, px(a, 10), 0));
         img.setClipToOutline(true);
         r.addView(img, new LinearLayout.LayoutParams(px(a, 96), px(a, 64)));
-        thumb(img, g.img);
+        thumbFor(img, g);
         LinearLayout t = new LinearLayout(a);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setPadding(px(a, 12), 0, 0, 0);
@@ -289,6 +449,76 @@ public final class Catalog {
         r.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         r.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showGame(a, g); } });
         return r;
+    }
+
+    /** Every picture the catalogue has for a table, best first. */
+    static List<String> pictures(Game g) {
+        List<String> l = new ArrayList<String>();
+        if (g.img != null && g.img.length() > 0) l.add(g.img);
+        for (String key : new String[]{"b2sFiles", "tableFiles", "wheelArtFiles", "mediaPackFiles", "topperFiles"}) {
+            JSONArray arr = g.json.optJSONArray(key);
+            if (arr != null) for (int i = 0; i < arr.length(); i++) {
+                JSONObject f = arr.optJSONObject(i);
+                String u = f == null ? "" : f.optString("imgUrl", "");
+                if (u.length() > 0 && !l.contains(u)) l.add(u);
+            }
+        }
+        return l;
+    }
+
+    /** A table's thumbnail: the first picture that loads, else a title card (never a black box). */
+    static void thumbFor(final ImageView v, final Game g) {
+        final List<String> urls = pictures(g);
+        v.setTag(g.id);
+        v.setImageDrawable(titleCard(v.getContext(), g));
+        for (String u : urls) { Bitmap b = thumbs.get(u); if (b != null) { v.setImageBitmap(b); return; } }
+        if (urls.isEmpty()) return;
+        io.execute(new Runnable() { public void run() {
+            for (final String url : urls) {
+                try {
+                    File cache = new File(v.getContext().getCacheDir(), "vps_" + Integer.toHexString(url.hashCode()));
+                    byte[] data = cache.isFile() ? readAll(new java.io.FileInputStream(cache)) : fetch(url);
+                    BitmapFactory.Options op = new BitmapFactory.Options();
+                    op.inSampleSize = 2;
+                    final Bitmap bm = BitmapFactory.decodeByteArray(data, 0, data.length, op);
+                    if (bm == null) continue;
+                    if (!cache.isFile()) { FileOutputStream o = new FileOutputStream(cache); o.write(data); o.close(); }
+                    thumbs.put(url, bm);
+                    ui.post(new Runnable() { public void run() { if (g.id.equals(v.getTag())) v.setImageBitmap(bm); } });
+                    return;
+                } catch (Exception ignored) {}
+            }
+        } });
+    }
+
+    static android.graphics.drawable.Drawable titleCard(final Context c, final Game g) {
+        return new android.graphics.drawable.Drawable() {
+            final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            @Override public void draw(android.graphics.Canvas cv) {
+                android.graphics.Rect b = getBounds();
+                int hue = Math.abs(g.name.hashCode()) % 360;
+                p.setShader(new android.graphics.LinearGradient(b.left, b.top, b.right, b.bottom,
+                        android.graphics.Color.HSVToColor(new float[]{hue, 0.55f, 0.45f}), android.graphics.Color.HSVToColor(new float[]{(hue + 40) % 360, 0.6f, 0.18f}),
+                        android.graphics.Shader.TileMode.CLAMP));
+                cv.drawRect(b, p);
+                p.setShader(null);
+                p.setColor(0xFFFFFFFF);
+                p.setTextAlign(android.graphics.Paint.Align.CENTER);
+                p.setFakeBoldText(true);
+                String t = sortName(g.name);
+                p.setTextSize(b.height() * 0.22f);
+                while (p.measureText(t) > b.width() * 0.9f && p.getTextSize() > b.height() * 0.12f) p.setTextSize(p.getTextSize() - 1);
+                if (p.measureText(t) > b.width() * 0.9f) t = t.substring(0, Math.max(1, (int) (t.length() * b.width() * 0.85f / p.measureText(t)))) + "…";
+                cv.drawText(t, b.centerX(), b.centerY(), p);
+                p.setFakeBoldText(false);
+                p.setTextSize(b.height() * 0.14f);
+                p.setColor(0xCCFFFFFF);
+                cv.drawText((g.manufacturer + (g.year > 0 ? " " + g.year : "")).trim(), b.centerX(), b.centerY() + b.height() * 0.22f, p);
+            }
+            @Override public void setAlpha(int a) {}
+            @Override public void setColorFilter(android.graphics.ColorFilter f) {}
+            @Override public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
+        };
     }
 
     static void thumb(final ImageView v, final String url) {
@@ -321,11 +551,12 @@ public final class Catalog {
         img.setAdjustViewBounds(true);
         img.setScaleType(ImageView.ScaleType.FIT_CENTER);
         col.addView(img, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(a, 180)));
-        thumb(img, g.img);
+        thumbFor(img, g);
         col.addView(text(a, g.name, 20, INK, true), fullWidth(a, 10));
         col.addView(text(a, g.manufacturer + (g.year > 0 ? " · " + g.year : "") + (g.mpu.length() > 0 ? " · " + g.mpu : ""), 14, MUTE, false));
 
         col.addView(text(a, "How to add it: open a table download below and save the file. Do the same for its ROM if it needs one. Come back to VPX Plus and tap Add to library.", 13, MUTE, false), fullWidth(a, 10));
+        col.addView(text(a, "Heads-up: most download sites ask you to sign in with a free account first. If a site shows an error or \"not authorized\", sign in (or create an account) on that site, then tap the link again. That's the website, not VPX Plus.", 12, FAINT, false), fullWidth(a, 6));
 
         JSONObject o = g.json;
         section(a, col, "Table", o.optJSONArray("tableFiles"), true);

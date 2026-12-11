@@ -25,7 +25,7 @@ public final class SettingsPanel {
         lib.setPadding(px(a, 14), px(a, 12), px(a, 14), px(a, 14));
         File root = Vpx.root(a);
         TextView path = text(a, root == null ? "No folder chosen" : root.getAbsolutePath(), 15, INK, false);
-        path.setTextIsSelectable(true);
+        path.setTextIsSelectable(false);
         lib.addView(path);
         lib.addView(text(a, "Add tables from the Transfer tab, or download them and the app sorts them for you.", 13, MUTE, false));
         lib.addView(button(a, "Change folder", false, new Runnable() { public void run() {
@@ -53,6 +53,18 @@ public final class SettingsPanel {
 
         col.addView(header(a, "ROM management"));
         col.addView(RomUi.settings(a, new Runnable() { public void run() { if (a instanceof HomeActivity) ((HomeActivity) a).show(4); } }));
+        col.addView(header(a, "Sharing"));
+        LinearLayout share = card(a);
+        share.addView(toggleRow(a, "Count my plays (anonymous)", "Adds one to a table's count when you play it, for \"Most played\" in Find. Only the table's name is sent.",
+                PlayCounts.enabled(a), new ToggleListener() { public void set(boolean on) { PlayCounts.setEnabled(a, on); } }));
+        share.addView(ScoreBackup.settingsRow(a));
+        col.addView(share);
+        final int hiddenN = Vpx.hiddenNames(a).size();
+        if (hiddenN > 0) col.addView(button(a, "Show " + hiddenN + (hiddenN == 1 ? " removed table" : " removed tables") + " again", false, new Runnable() { public void run() {
+            Vpx.unhideAll(a);
+            toast(a, "They're back in Tables");
+            if (a instanceof HomeActivity) ((HomeActivity) a).show(4);
+        } }), fullWidth(a, 10));
 
         if (Engine.isReady()) Settings.render(a, col, Settings.groups(a), new Settings.EngineValues(), false, "app");
         else col.addView(text(a, "The engine is starting. Settings appear in a moment.", 14, MUTE, false), fullWidth(a, 12));
@@ -84,7 +96,7 @@ public final class SettingsPanel {
         String log = Vpx.logTail(a, 48 * 1024);
         final TextView t = text(a, log == null ? "No log yet. Play a table first." : log, 11, INK, false);
         t.setTypeface(android.graphics.Typeface.MONOSPACE);
-        t.setTextIsSelectable(true);
+        t.setTextIsSelectable(false);
         t.setPadding(px(a, 16), px(a, 8), px(a, 16), px(a, 8));
         final String copy = log == null ? "" : log;
         Ui.popup(a, "Engine log (latest)", null, t, "Copy", new Runnable() { public void run() {

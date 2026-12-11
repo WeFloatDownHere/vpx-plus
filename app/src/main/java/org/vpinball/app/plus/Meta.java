@@ -146,35 +146,45 @@ public final class Meta {
 
     /** Cached ROM name for a table: "" = table doesn't use a ROM, null = not scanned yet. */
     public static String cachedRom(Context c, File vpx) {
-        SharedPreferences p = c.getSharedPreferences("romcache", Context.MODE_PRIVATE);
-        return p.getString(key(vpx), null);
+        List<String> l = cachedRoms(c, vpx);
+        return l == null ? null : l.isEmpty() ? "" : l.get(0);
     }
 
     private static String key(File f) { return f.getName() + "|" + f.length() + "|" + f.lastModified(); }
 
     /** Scans the .vpx for the ROM the script asks for. Slow (reads the file): call off the main thread. */
     public static String scanRom(Context c, File vpx) {
+        List<String> all = scanRoms(c, vpx);
+        return all == null ? null : all.isEmpty() ? "" : all.get(0);
+    }
+
+    /**
+     * Every ROM name the table's script can load (lower case), in the order found; commented-out lines are
+     * ignored. A table that picks between versions (e.g. tz_92 / tz_94h) lists them all, so all can be checked.
+     * Empty = no ROM; null = can't read the file.
+     */
+    public static List<String> scanRoms(Context c, File vpx) {
         String k = key(vpx);
-        SharedPreferences p = c.getSharedPreferences("romcache", Context.MODE_PRIVATE);
+        SharedPreferences p = c.getSharedPreferences("romcache2", Context.MODE_PRIVATE);
         String hit = p.getString(k, null);
-        if (hit != null) return hit;
-        String found = "";
+        if (hit != null) return split(hit);
+        java.util.LinkedHashSet<String> found = new java.util.LinkedHashSet<String>();
         InputStream in = null;
         try {
             in = new BufferedInputStream(new FileInputStream(vpx), 1 << 16);
             byte[] buf = new byte[1 << 20];
             String carry = "";
             int n;
-            outer:
             while ((n = readFully(in, buf)) > 0) {
                 String chunk = carry + new String(buf, 0, n, "ISO-8859-1");
+                int from = carry.length() > 0 ? Math.max(0, carry.length() - 80) : 0;
                 Matcher m = GAME_NAME.matcher(chunk);
                 while (m.find()) {
-                    int ls = chunk.lastIndexOf('\n', m.start()) + 1;
+                    if (m.start() < from) continue; // already seen in the previous chunk
+                    int ls = Math.max(chunk.lastIndexOf('\n', m.start()), chunk.lastIndexOf('\r', m.start())) + 1;
                     String before = chunk.substring(ls, m.start()).trim().toLowerCase(Locale.US);
                     if (before.startsWith("'") || before.startsWith("rem ") || before.contains("'")) continue;
-                    found = m.group(1);
-                    break outer;
+                    found.add(m.group(1).toLowerCase(Locale.US));
                 }
                 carry = chunk.length() > 400 ? chunk.substring(chunk.length() - 400) : chunk;
             }
@@ -184,8 +194,35 @@ public final class Meta {
         } finally {
             try { if (in != null) in.close(); } catch (Exception ignored) {}
         }
-        p.edit().putString(k, found).apply();
-        return found;
+        StringBuilder sb = new StringBuilder();
+        for (String s : found) sb.append(sb.length() == 0 ? "" : "|").append(s);
+        p.edit().putString(k, sb.toString()).apply();
+        c.getSharedPreferences("romcache", Context.MODE_PRIVATE).edit().putString(k, found.isEmpty() ? "" : found.iterator().next()).apply();
+        return new ArrayList<String>(found);
+    }
+
+    /** Cached list of every ROM a table can load, or null when not scanned yet. */
+    public static List<String> cachedRoms(Context c, File vpx) {
+        String hit = c.getSharedPreferences("romcache2", Context.MODE_PRIVATE).getString(key(vpx), null);
+        return hit == null ? null : split(hit);
+    }
+
+    /** Adds a ROM the table turned out to need (seen when it was played) to its list. */
+    public static void addRom(Context c, File vpx, String rom) {
+        if (vpx == null) return;
+        List<String> l = cachedRoms(c, vpx);
+        if (l == null) l = new ArrayList<String>();
+        if (l.contains(rom)) return;
+        l.add(rom);
+        StringBuilder sb = new StringBuilder();
+        for (String s : l) sb.append(sb.length() == 0 ? "" : "|").append(s);
+        c.getSharedPreferences("romcache2", Context.MODE_PRIVATE).edit().putString(key(vpx), sb.toString()).apply();
+    }
+
+    static List<String> split(String s) {
+        List<String> l = new ArrayList<String>();
+        for (String x : s.split("\\|")) if (x.length() > 0) l.add(x);
+        return l;
     }
 
     private static int readFully(InputStream in, byte[] b) throws IOException {

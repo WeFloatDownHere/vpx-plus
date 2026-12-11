@@ -24,8 +24,13 @@ public final class PadDiagram extends View {
         super(c);
         this.kind = kind;
         this.triggerFlippers = triggerFlippers;
-        if (kind != Pad.XBOX && kind != Pad.NINTENDO) { // PlayStation, and the default picture for unknown controllers
-            try { photo = android.graphics.BitmapFactory.decodeStream(c.getAssets().open("pad_ps.png")); } catch (Exception ignored) {}
+        // the real controller's picture: PlayStation, Xbox, or a generic one for everything else
+        folder = kind == Pad.PLAYSTATION ? "playstation" : kind == Pad.XBOX ? "xbox" : "generic";
+        at = kind == Pad.PLAYSTATION ? AT : kind == Pad.XBOX ? AT_XBOX : AT_GENERIC;
+        try { photo = android.graphics.BitmapFactory.decodeStream(c.getAssets().open(kind == Pad.PLAYSTATION ? "pad_ps.png" : kind == Pad.XBOX ? "pad_xbox.png" : "pad_generic.png")); } catch (Exception ignored) {}
+        String[] files = kind == Pad.PLAYSTATION ? ICON_PS : kind == Pad.XBOX ? ICON_XBOX : ICON_GENERIC;
+        for (int i = 0; i < files.length && i < N; i++) {
+            try { icons[i] = android.graphics.BitmapFactory.decodeStream(c.getAssets().open("padicons/" + folder + "/" + files[i] + ".png")); } catch (Exception ignored) {}
         }
         tp.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
         setContentDescription(describe());
@@ -120,6 +125,26 @@ public final class PadDiagram extends View {
         if (r != stickR) { stickR = r; light(RS, r); }
     }
 
+    private String folder;
+    private float[][] at;
+    private final android.graphics.Bitmap[] icons = new android.graphics.Bitmap[N];
+    // icon files, in button order: L1 R1 L2 R2 SHARE OPTIONS DUP DDOWN DLEFT DRIGHT TRI CIR CRO SQU LS RS
+    static final String[] ICON_PS = {"L1", "R1", "L2", "R2", "Share", "Options", "Dpad_N", "Dpad_S", "Dpad_W", "Dpad_E", "Triangle", "Circle", "Cross", "Square", "Left_Stick", "Right_Stick"};
+    static final String[] ICON_XBOX = {"LB", "RB", "LT", "RT", "View", "Menu", "Dpad_Up", "Dpad_Down", "Dpad_Left", "Dpad_Right", "Y", "B", "A", "X", "Left_Stick", "Right_Stick"};
+    static final String[] ICON_GENERIC = {"L1", "R1", "L2", "R2", "Select", "Start", "Dpad_Up", "Dpad_Down", "Left", "Right", "Y", "B", "A", "X", "Left_Stick", "Right_Stick"};
+    static final float[][] AT_XBOX = {
+            {0.240f, 0.030f, 0.055f}, {0.760f, 0.030f, 0.055f}, {0.240f, 0.000f, 0.050f}, {0.760f, 0.000f, 0.050f},
+            {0.426f, 0.280f, 0.026f}, {0.576f, 0.280f, 0.026f},
+            {0.367f, 0.445f, 0.030f}, {0.367f, 0.580f, 0.030f}, {0.319f, 0.512f, 0.030f}, {0.414f, 0.512f, 0.030f},
+            {0.763f, 0.183f, 0.038f}, {0.836f, 0.286f, 0.038f}, {0.763f, 0.378f, 0.038f}, {0.694f, 0.283f, 0.038f},
+            {0.236f, 0.273f, 0.065f}, {0.633f, 0.500f, 0.065f}};
+    static final float[][] AT_GENERIC = {
+            {0.228f, 0.025f, 0.055f}, {0.772f, 0.025f, 0.055f}, {0.228f, 0.000f, 0.050f}, {0.772f, 0.000f, 0.050f},
+            {0.407f, 0.326f, 0.028f}, {0.591f, 0.326f, 0.028f},
+            {0.211f, 0.240f, 0.032f}, {0.211f, 0.410f, 0.032f}, {0.153f, 0.326f, 0.032f}, {0.270f, 0.326f, 0.032f},
+            {0.789f, 0.220f, 0.040f}, {0.861f, 0.326f, 0.040f}, {0.789f, 0.433f, 0.040f}, {0.717f, 0.326f, 0.040f},
+            {0.356f, 0.562f, 0.068f}, {0.641f, 0.562f, 0.068f}};
+
     private boolean anyLit(int... ids) { for (int i : ids) if (lit[i]) return true; return false; }
 
     /** The real controller picture with labels on both sides; pressed buttons light up with their label. */
@@ -128,10 +153,9 @@ public final class PadDiagram extends View {
         float iw = W * 0.5f, ih = iw * photo.getHeight() / photo.getWidth();
         float ix = (W - iw) / 2, iy = (H - ih) / 2 + 3 * u;
         c.drawBitmap(photo, null, new RectF(ix, iy, ix + iw, iy + ih), p);
-        // glow over pressed buttons
         for (int i = 0; i < N; i++) {
             if (!lit[i]) continue;
-            float x = ix + AT[i][0] * iw, y = iy + AT[i][1] * ih, r = AT[i][2] * iw;
+            float x = ix + at[i][0] * iw, y = iy + at[i][1] * ih, r = at[i][2] * iw;
             p.setStyle(Paint.Style.FILL);
             p.setColor(0x66FFD740);
             c.drawCircle(x, y, r * 1.35f, p);
@@ -145,30 +169,27 @@ public final class PadDiagram extends View {
         boolean sf = !triggerFlippers;
         float lx = 1 * u, rx = 99 * u;
         int fl = sf ? L1 : L2, ml = sf ? L2 : L1, fr = sf ? R1 : R2, mr = sf ? R2 : R1;
-        // left column
-        photoCallout(c, ix, iy, iw, ih, fl, lx, 5 * u, (sf ? "L1" : "L2") + "  Left flipper", true, true, u, fl);
-        photoCallout(c, ix, iy, iw, ih, ml, lx, 11 * u, (sf ? "L2" : "L1") + "  Magna-save", true, false, u, ml);
-        photoCallout(c, ix, iy, iw, ih, SHARE, lx, 17 * u, "SHARE  Menu", true, false, u, SHARE);
-        photoCallout(c, ix, iy, iw, ih, DUP, lx, 23 * u, "D-pad ↑ ↓  Service Up / Down", true, false, u, DUP, DDOWN);
-        photoCallout(c, ix, iy, iw, ih, DLEFT, lx, 29 * u, "D-pad ←  Service Cancel", true, false, u, DLEFT);
-        photoCallout(c, ix, iy, iw, ih, DRIGHT, lx, 35 * u, "D-pad →  Service Enter", true, false, u, DRIGHT);
-        photoCallout(c, ix, iy, iw, ih, LS, lx, 45 * u, "Left stick  Nudge", true, false, u, LS);
-        // right column
-        photoCallout(c, ix, iy, iw, ih, fr, rx, 5 * u, (sf ? "R1" : "R2") + "  Right flipper", false, true, u, fr);
-        photoCallout(c, ix, iy, iw, ih, mr, rx, 11 * u, (sf ? "R2" : "R1") + "  Magna-save", false, false, u, mr);
-        photoCallout(c, ix, iy, iw, ih, OPTIONS, rx, 17 * u, "OPTIONS  Menu", false, true, u, OPTIONS);
-        photoCallout(c, ix, iy, iw, ih, TRI, rx, 23 * u, "△  Insert coin", false, false, u, TRI);
-        photoCallout(c, ix, iy, iw, ih, CIR, rx, 29 * u, "○  Start game", false, false, u, CIR);
-        photoCallout(c, ix, iy, iw, ih, CRO, rx, 35 * u, "✕  Launch ball", false, false, u, CRO);
-        photoCallout(c, ix, iy, iw, ih, RS, rx, 45 * u, "Right stick  Plunger", false, false, u, RS);
+        photoCallout(c, ix, iy, iw, ih, fl, lx, 5 * u, "Left flipper", true, true, u, fl);
+        photoCallout(c, ix, iy, iw, ih, ml, lx, 11 * u, "Magna-save", true, false, u, ml);
+        photoCallout(c, ix, iy, iw, ih, SHARE, lx, 17 * u, "Menu", true, false, u, SHARE);
+        photoCallout(c, ix, iy, iw, ih, DUP, lx, 23 * u, "Service Up", true, false, u, DUP);
+        photoCallout(c, ix, iy, iw, ih, DDOWN, lx, 29 * u, "Service Down", true, false, u, DDOWN);
+        photoCallout(c, ix, iy, iw, ih, DLEFT, lx, 35 * u, "Service Cancel", true, false, u, DLEFT);
+        photoCallout(c, ix, iy, iw, ih, DRIGHT, lx, 41 * u, "Service Enter", true, false, u, DRIGHT);
+        photoCallout(c, ix, iy, iw, ih, LS, lx, 48 * u, "Nudge", true, false, u, LS);
+        photoCallout(c, ix, iy, iw, ih, fr, rx, 5 * u, "Right flipper", false, true, u, fr);
+        photoCallout(c, ix, iy, iw, ih, mr, rx, 11 * u, "Magna-save", false, false, u, mr);
+        photoCallout(c, ix, iy, iw, ih, OPTIONS, rx, 17 * u, "Menu", false, true, u, OPTIONS);
+        photoCallout(c, ix, iy, iw, ih, TRI, rx, 23 * u, "Insert coin", false, false, u, TRI);
+        photoCallout(c, ix, iy, iw, ih, CIR, rx, 29 * u, "Start game", false, false, u, CIR);
+        photoCallout(c, ix, iy, iw, ih, CRO, rx, 35 * u, "Launch ball", false, false, u, CRO);
+        photoCallout(c, ix, iy, iw, ih, RS, rx, 48 * u, "Plunger", false, false, u, RS);
     }
 
-    private void photoCallout(Canvas c, float ix, float iy, float iw, float ih, int at, float tx, float ty, String text, boolean left, boolean strong, float u, int... ids) {
+    /** A line from the button to its label; the label starts with the button's own picture. */
+    private void photoCallout(Canvas c, float ix, float iy, float iw, float ih, int target, float tx, float ty, String text, boolean left, boolean strong, float u, int... ids) {
         boolean on = anyLit(ids);
-        // the line goes to the lit part when one is (the D-pad has several)
-        int target = at;
-        for (int i : ids) if (lit[i]) target = i;
-        float px0 = ix + AT[target][0] * iw, py0 = iy + AT[target][1] * ih;
+        float px0 = ix + at[target][0] * iw, py0 = iy + at[target][1] * ih;
         int col = on ? Pad.RING : strong ? Ui.ACCENT : 0xFFB5BED0;
         p.setStyle(Paint.Style.FILL);
         p.setColor(col);
@@ -178,10 +199,21 @@ public final class PadDiagram extends View {
         float ex = left ? tx + 23 * u : tx - 23 * u;
         c.drawLine(px0, py0, ex, ty, p);
         c.drawLine(tx, ty, ex, ty, p);
+        float size = (on ? 2.8f : 2.5f) * u;
         tp.setColor(on ? Pad.RING : strong ? Ui.INK : 0xFFC9D0DD);
-        tp.setTextSize((on ? 2.8f : 2.5f) * u);
+        tp.setTextSize(size);
         tp.setTextAlign(left ? Paint.Align.LEFT : Paint.Align.RIGHT);
-        c.drawText(text, tx, ty - 0.7f * u, tp);
+        android.graphics.Bitmap icon = icons[ids[0]];
+        float ih2 = size * 1.35f, iw2 = icon == null ? 0 : ih2 * icon.getWidth() / icon.getHeight();
+        float gap = 0.8f * u;
+        if (left) {
+            if (icon != null) c.drawBitmap(icon, null, new RectF(tx, ty - 0.7f * u - ih2 * 0.85f, tx + iw2, ty - 0.7f * u + ih2 * 0.15f), null);
+            c.drawText(text, tx + (icon != null ? iw2 + gap : 0), ty - 0.7f * u, tp);
+        } else {
+            float textW = tp.measureText(text);
+            c.drawText(text, tx, ty - 0.7f * u, tp);
+            if (icon != null) c.drawBitmap(icon, null, new RectF(tx - textW - gap - iw2, ty - 0.7f * u - ih2 * 0.85f, tx - textW - gap, ty - 0.7f * u + ih2 * 0.15f), null);
+        }
     }
 
     @Override protected void onDraw(Canvas c) {
