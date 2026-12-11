@@ -105,12 +105,17 @@ public final class RomUi {
     }
 
     static void fetchAll(final Activity a, final List<String> roms, final int i, final TextView status, final RomFetch.Done done) {
-        if (i >= roms.size()) { done.done(true, null); return; }
+        fetchAll(a, roms, i, status, done, new StringBuilder());
+    }
+
+    /** Every ROM in turn, carrying on past one that isn't found (so one tap gets all of them). */
+    static void fetchAll(final Activity a, final List<String> roms, final int i, final TextView status, final RomFetch.Done done, final StringBuilder errors) {
+        if (i >= roms.size()) { done.done(errors.length() == 0, errors.length() == 0 ? null : errors.toString()); return; }
         RomFetch.fetch(a, roms.get(i), new RomFetch.Progress() { public void progress(String r, int pct) {
             status.setText("Downloading " + r + ".zip" + (pct >= 0 ? "  " + pct + "%" : "…") + (roms.size() > 1 ? "   (" + (i + 1) + " of " + roms.size() + ")" : ""));
         } }, new RomFetch.Done() { public void done(boolean ok, String message) {
-            if (!ok) { done.done(false, message); return; }
-            fetchAll(a, roms, i + 1, status, done);
+            if (!ok && message != null) errors.append(errors.length() > 0 ? "\n" : "").append(roms.get(i)).append(": ").append(message);
+            fetchAll(a, roms, i + 1, status, done, errors);
         } });
     }
 

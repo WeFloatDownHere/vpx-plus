@@ -11,6 +11,9 @@ public final class VPlusJNI {
     public static final int VIEW_MODE = 0, VIEW_LOOKAT = 1, VIEW_FOV = 2, VIEW_LAYBACK = 3, VIEW_SCALE_X = 4, VIEW_SCALE_Y = 5,
             VIEW_SCALE_Z = 6, VIEW_X = 7, VIEW_Y = 8, VIEW_Z = 9, VIEW_HOFS = 10, VIEW_VOFS = 11, VIEW_ROTATION = 12;
     public static native void SetView(int field, float value);
+    /** Ball cam: the ball nearest the flippers: x, y, z, table bottom, table right. Returns how many balls are in play. */
+    public static native int GetBall(float[] out);
+
     public static native boolean GetView(float[] out13);
     public static native void EndViewEdit();
 

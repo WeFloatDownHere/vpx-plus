@@ -7,6 +7,8 @@
 #include <atomic>
 #include "core/extern.h"
 #include "parts/pintable.h"
+#include "parts/ball.h"
+#include "core/player.h"
 #include "renderer/Renderer.h"
 #include "ui/live/LiveUI.h"
 
@@ -689,6 +691,33 @@ JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_EndViewEdit(JNIEnv*, j
 }
 
 // Reads the current point of view into out[0..12]. Returns false when no table is running.
+// Ball cam: the ball nearest the flippers (largest y on the playfield). out: x, y, z, table bottom, table right.
+// Returns the number of balls in play (0 = none, out untouched).
+JNIEXPORT jint JNICALL Java_org_vpinball_app_jni_VPlusJNI_GetBall(JNIEnv* env, jclass, jfloatArray out)
+{
+   jfloat v[5] = { 0.f, 0.f, 0.f, 0.f, 0.f };
+   int n = 0;
+   RunOnMain([&v, &n]() {
+      if (!g_pplayer || !g_pplayer->m_ptable)
+         return;
+      const float bottom = g_pplayer->m_ptable->m_bottom, right = g_pplayer->m_ptable->m_right;
+      for (Ball* b : g_pplayer->m_vball)
+      {
+         if (b == nullptr)
+            continue;
+         const vec3& p = b->GetPosition();
+         if (p.y < 0.f || p.y > bottom || p.x < 0.f || p.x > right)
+            continue;
+         if (n == 0 || p.y > v[1]) { v[0] = p.x; v[1] = p.y; v[2] = p.z; }
+         n++;
+      }
+      v[3] = bottom; v[4] = right;
+   });
+   if (n > 0)
+      env->SetFloatArrayRegion(out, 0, 5, v);
+   return n;
+}
+
 JNIEXPORT jboolean JNICALL Java_org_vpinball_app_jni_VPlusJNI_GetView(JNIEnv* env, jclass, jfloatArray out)
 {
    if (!g_pplayer || !g_pplayer->m_ptable)
