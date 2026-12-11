@@ -217,6 +217,13 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
         if (overlay != null) overlay.openMenuFromBack();
     }
 
+    /** Folding / unfolding (or split screen): resize the game live, no restart. */
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (mSurface != null) mSurface.requestLayout();
+        if (overlay != null) overlay.screenChanged();
+    }
+
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {

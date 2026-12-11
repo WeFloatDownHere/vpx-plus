@@ -47,6 +47,11 @@ public final class Settings {
     }
 
     private static List<Group> groups;
+    /** Groups shown only in a particular place (the game menu's Lighting or Nudge), not in the general lists. */
+    private static final java.util.HashMap<String, Group> placed = new java.util.HashMap<String, Group>();
+
+    /** One of those groups by name ("More lighting", "Nudge"), or null. */
+    public static Group placedGroup(Context c, String name) { groups(c); return placed.get(name); }
 
     public static synchronized List<Group> groups(Context c) {
         if (groups != null) return groups;
@@ -63,6 +68,7 @@ public final class Settings {
                 Group gr = new Group();
                 gr.title = g.getString("title");
                 if (gr.title.startsWith("+")) { gr.folded = true; gr.title = gr.title.substring(1); }
+                if (gr.title.startsWith("@")) { gr.title = gr.title.substring(1); gr.items.clear(); JSONArray its = g.getJSONArray("items"); for (int j = 0; j < its.length(); j++) gr.items.add(item(its.getJSONObject(j))); placed.put(gr.title, gr); continue; }
                 JSONArray items = g.getJSONArray("items");
                 for (int j = 0; j < items.length(); j++) gr.items.add(item(items.getJSONObject(j)));
                 out.add(gr);
@@ -190,11 +196,13 @@ public final class Settings {
         for (Group g : gs) {
             LinearLayout target = g.folded ? more : parent;
             if (g.folded) anyMore = true;
-            TextView h = dark ? text(a, g.title, 16, INK, true) : header(a, g.title);
-            if (dark) h.setPadding(px(a, 2), px(a, 16), 0, px(a, 6));
-            target.addView(h);
+            if (g.title.length() > 0) {
+                TextView h = dark ? text(a, g.title, 16, INK, true) : header(a, g.title);
+                if (dark) h.setPadding(px(a, 2), px(a, 16), 0, px(a, 6));
+                target.addView(h);
+            }
             LinearLayout card = card(a);
-            if (dark) card.setBackground(round(0xFF1C1611, 0xFF31271F, px(a, 14), px(a, 1)));
+            if (dark) card.setBackground(round(Ui.SURFACE2, Ui.EDGE, px(a, 14), px(a, 1)));
             for (int i = 0; i < g.items.size(); i++) {
                 if (i > 0) card.addView(divider(a));
                 card.addView(row(a, g.items.get(i), vals));
@@ -364,16 +372,16 @@ public final class Settings {
         Group g = new Group();
         g.title = "This table";
         g.items.add(tableItem("TableOverride", "Difficulty", "Difficulty", "Slope, flipper strength and ball scatter. 100% is the table's own setting.", "float", 0, 1, 0.01f, 1, true));
-        g.items.add(tableItem("TableOverride", "Exposure", "Brightness", "Overall brightness of this table.", "float", 0, 2, 0.01f, 1, true));
+        g.items.add(tableItem("TableOverride", "Exposure", "Brightness", "Overall brightness of this table.", "float", 0, 4, 0.01f, 1, true));
         out.add(g);
         for (Group src : groups(c)) {
-            if (!src.title.equals("Sound") && !src.title.equals("Lighting")) continue;
+            if (!src.title.equals("Sound")) continue;
             out.add(src);
         }
         return out;
     }
 
-    static Item tableItem(String s, String k, String label, String desc, String type, float min, float max, float step, float def, boolean pct) {
+    public static Item tableItem(String s, String k, String label, String desc, String type, float min, float max, float step, float def, boolean pct) {
         Item it = new Item();
         it.section = s; it.key = k; it.label = label; it.desc = desc; it.type = type;
         it.min = min; it.max = max; it.step = step; it.def = def; it.percent = pct;

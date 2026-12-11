@@ -42,7 +42,9 @@ import java.util.Locale;
  */
 public final class GameOverlay {
     private static final String TAG = "VpxPlusOverlay";
-    static final int TAB_GAME = 0, TAB_DMD = 1, TAB_TABLE = 2, TAB_ALL = 3;
+    static final int TAB_GAME = 0, TAB_DMD = 1, TAB_TABLE = 2, TAB_ALL = 3, TAB_FEEL = 4;
+    /** The tabs in the order shown: Game, Table (lights, nudge, difficulty), DMD, View, Settings. */
+    static final int[] TAB_ORDER = {TAB_GAME, TAB_FEEL, TAB_DMD, TAB_TABLE, TAB_ALL};
 
     private static GameOverlay current;
 
@@ -515,6 +517,12 @@ public final class GameOverlay {
         }
     };
 
+    /** The device was folded / unfolded: check the new size soon (and again a bit later). */
+    void screenChanged() {
+        ui.postDelayed(resizeCheck, 250);
+        ui.postDelayed(resizeCheck, 1200);
+    }
+
     private void resyncEngine() {
         View root = act.getWindow().getDecorView();
         try { org.vpinball.app.jni.VPlusJNI.Resync(root.getWidth(), root.getHeight()); } catch (Throwable ignored) {}
@@ -598,7 +606,7 @@ public final class GameOverlay {
     // ================================================================== the menu
     private Ui.MaxHeight menuCard;
     private FrameLayout menuBodyHolder;
-    private final TextView[] tabViews = new TextView[4];
+    private final TextView[] tabViews = new TextView[5];
     private String settingsPage = "";   // "" or "controls" inside the Settings tab
 
     /** Opens the menu on a tab; when it is already open only the content below the tabs changes, so nothing jumps. */
@@ -651,7 +659,7 @@ public final class GameOverlay {
         boolean viewTab = isMenu && menuTab == TAB_TABLE;
         sheet.setBackgroundColor(viewTab || !isMenu && card != null && "tutorial".equals(card.getTag()) ? 0x00000000 : 0x88000000);
         if (isMenu) {
-            int h = (int) ((H - px(66)) * (viewTab ? 0.5f : 1f));
+            int h = H - px(66); // every tab, View included, reaches the bottom
             ViewGroup.LayoutParams lp = menuCard.getLayoutParams();
             lp.height = h;
             menuCard.setLayoutParams(lp);
@@ -714,9 +722,9 @@ public final class GameOverlay {
         menuTabs = tabs;
         tabs.setBackground(Ui.round(Ui.withAlpha(Ui.BG, Math.min(100, Ui.menuOpacity(act) + 4)), Ui.EDGE, px(12), px(1)));
         tabs.setPadding(px(3), px(3), px(3), px(3));
-        String[] names = {"Game", "DMD", "View", "Settings"};
-        for (int i = 0; i < names.length; i++) {
-            final int k = i;
+        String[] names = {"Game", "DMD", "View", "Settings", "Table"};
+        for (int oi = 0; oi < TAB_ORDER.length; oi++) {
+            final int i = TAB_ORDER[oi], k = i;
             TextView t = Ui.text(act, names[i], 14, Ui.INK, true);
             t.setGravity(Gravity.CENTER);
             t.setMinHeight(px(42));
@@ -755,6 +763,7 @@ public final class GameOverlay {
         switch (menuTab) {
             case TAB_DMD: buildDmdTab(body); break;
             case TAB_TABLE: buildViewTab(body); break;
+            case TAB_FEEL: buildFeelTab(body); break;
             case TAB_ALL: if ("controls".equals(settingsPage)) buildControlsPage(body); else buildSettingsTab(body); break;
             default: buildGameTab(body);
         }
@@ -806,15 +815,9 @@ public final class GameOverlay {
         b.addView(row2, Ui.fullWidth(act, 8));
         b.addView(Ui.text(act, pausedByMenu ? "Paused while this menu is open." : "The table is still loading.", 13, Ui.FAINT, false), Ui.fullWidth(act, 8));
 
-        b.addView(bigButton("Service menu (operator settings)", false, new Runnable() { public void run() { closeSheet(); openService(); } }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(52)) {{ topMargin = px(8); }});
-
-        b.addView(bigButton("Restart table", false, new Runnable() { public void run() { closeSheet(); quit(true); } }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(52)) {{ topMargin = px(8); }});
-
         section(b, "Sound");
         b.addView(volumeRow(0, "Main volume (ROM, music)"));
         b.addView(volumeRow(1, "Table sounds (flippers, balls)"));
-
-        buildLighting(b);
 
         if (scores.supported()) {
             section(b, "High scores");
@@ -835,8 +838,76 @@ public final class GameOverlay {
             b.addView(HighScores.top(act, rom, Meta.info(act, table).name, 5), Ui.fullWidth(act, 6));
         }
 
-        section(b, "Status");
-        b.addView(Ui.text(act, status(), 13, Ui.MUTE, false));
+        // less used: tucked under More
+        LinearLayout more = fold(b, "game-more", "More");
+        more.addView(bigButton("Service menu (operator settings)", false, new Runnable() { public void run() { closeSheet(); openService(); } }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(52)) {{ topMargin = px(8); }});
+        more.addView(bigButton("Restart table", false, new Runnable() { public void run() { closeSheet(); quit(true); } }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(52)) {{ topMargin = px(8); }});
+        section(more, "Status");
+        more.addView(Ui.text(act, status(), 13, Ui.MUTE, false));
+    }
+
+    private static final java.util.HashSet<String> openFolds = new java.util.HashSet<String>();
+
+    /** A "More ▾" row that shows / hides what is put in the returned layout (remembered while the app runs). */
+    private LinearLayout fold(LinearLayout parent, final String key, final String label) {
+        final LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        final TextView t = Ui.text(act, "", 15, Ui.ACCENT, true);
+        t.setMinHeight(px(48));
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setPadding(px(4), px(10), 0, 0);
+        t.setFocusable(true);
+        final Runnable sync = new Runnable() { public void run() {
+            boolean open = openFolds.contains(key);
+            t.setText(open ? label + "  ▴" : label + "  ▾");
+            box.setVisibility(open ? View.VISIBLE : View.GONE);
+        } };
+        t.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            if (!openFolds.remove(key)) openFolds.add(key);
+            sync.run();
+        } });
+        sync.run();
+        parent.addView(t);
+        parent.addView(box);
+        return box;
+    }
+
+    private int tabStep(int dir) {
+        int at = 0;
+        for (int i = 0; i < TAB_ORDER.length; i++) if (TAB_ORDER[i] == menuTab) at = i;
+        return TAB_ORDER[(at + dir + TAB_ORDER.length) % TAB_ORDER.length];
+    }
+
+    /** Table tab: this table's lighting, nudge and difficulty. */
+    private void buildFeelTab(LinearLayout b) {
+        buildLighting(b);
+        if (light == null) b.addView(Ui.text(act, "Lighting can be changed once the table is running.", 13, Ui.MUTE, false));
+        final Settings.Group nudge = Settings.placedGroup(act, "Nudge");
+        if (nudge != null) {
+            LinearLayout box = new LinearLayout(act);
+            box.setOrientation(LinearLayout.VERTICAL);
+            Settings.render(act, box, java.util.Collections.singletonList(nudgeNoTitle(nudge)), new Settings.EngineValues(), true, "game-nudge");
+            b.addView(box);
+        }
+        section(b, "Difficulty");
+        try {
+            final Ini ini = new Ini(Vpx.tableIni(act, table));
+            Settings.Group d = new Settings.Group();
+            d.title = "";
+            d.items.add(Settings.tableItem("TableOverride", "Difficulty", "Difficulty", "Slope, flipper strength and ball scatter. 100% is the table's own setting. Applies when the table restarts.", "float", 0, 1, 0.01f, 1, true));
+            LinearLayout box = new LinearLayout(act);
+            box.setOrientation(LinearLayout.VERTICAL);
+            Settings.render(act, box, java.util.Collections.singletonList(d), new Settings.TableValues(ini), true, "game-diff");
+            b.addView(box);
+        } catch (Throwable t) { b.addView(Ui.text(act, "Set the difficulty on the table's page.", 13, Ui.MUTE, false)); }
+        b.addView(Ui.text(act, "Graphics quality, controller buttons, ROMs and backups are in the library's Settings tab: they're the same for every table.", 12, Ui.FAINT, false), Ui.fullWidth(act, 14));
+    }
+
+    private static Settings.Group nudgeNoTitle(Settings.Group g) {
+        Settings.Group c = new Settings.Group();
+        c.title = "More nudge settings (every table)";
+        c.items.addAll(g.items);
+        return c;
     }
 
     // ------------------------------------------------------------------ DMD tab
@@ -1011,7 +1082,6 @@ public final class GameOverlay {
     /** App-wide settings, the same list as the library's Settings tab, plus menu look, controller and touch. */
     private void buildSettingsTab(LinearLayout b) {
         section(b, "Menu look");
-        b.addView(themePicker(act, new Runnable() { public void run() { Ui.applyTheme(act); rebuildAll(); } }));
         b.addView(liveRow("Menu background", Ui.menuOpacity(act), 0, 100, "%", new DmdPanel.IntPick() { public void pick(int v) {
             prefs.edit().putInt("menuOpacity2", v).apply();
             // only the menu's background changes, live; text and controls stay fully visible
@@ -1033,8 +1103,7 @@ public final class GameOverlay {
         }));
         b.addView(line("Show me where they are", null, new Runnable() { public void run() { closeSheet(); org.vpinball.app.jni.VPlusJNI.FlashTouchAreas(6000); } }));
 
-        b.addView(Ui.text(act, "Settings below are for every table. Picture and sound changes show when you close this menu; a few apply the next time a table starts.", 13, Ui.MUTE, false), Ui.fullWidth(act, 16));
-        Settings.render(act, b, Settings.groups(act), new Settings.EngineValues(), true, "game-all");
+        b.addView(Ui.text(act, "Graphics quality, colour theme, ROMs and backups are in the library's Settings tab: they're the same for every table.", 12, Ui.FAINT, false), Ui.fullWidth(act, 16));
     }
 
     /** Theme chips; shared with the library's Settings tab. */
@@ -1814,8 +1883,8 @@ public final class GameOverlay {
             if (menuTab == TAB_ALL && "controls".equals(settingsPage)) { settingsPage = ""; refreshTab(); }
             else closeSheet();
         } };
-        Runnable prev = menuCard == null ? null : new Runnable() { public void run() { settingsPage = ""; openMenu((menuTab + 3) % 4); } };
-        Runnable next = menuCard == null ? null : new Runnable() { public void run() { settingsPage = ""; openMenu((menuTab + 1) % 4); } };
+        Runnable prev = menuCard == null ? null : new Runnable() { public void run() { settingsPage = ""; openMenu(tabStep(-1)); } };
+        Runnable next = menuCard == null ? null : new Runnable() { public void run() { settingsPage = ""; openMenu(tabStep(1)); } };
         Pad.navigate(sheet, e, back, prev, next);
         return true;
     }
@@ -2069,7 +2138,7 @@ public final class GameOverlay {
         try { if (!org.vpinball.app.jni.VPlusJNI.GetLight(v)) return; } catch (Throwable t) { return; }
         light = v;
         section(b, "Lighting");
-        b.addView(liveRow("Brightness", Math.round(v[0] * 100), 0, 200, "%", new DmdPanel.IntPick() { public void pick(int x) { setLight(0, x / 100f); } }, endLight));
+        b.addView(liveRow("Brightness", Math.round(v[0] * 100), 0, 400, "%", new DmdPanel.IntPick() { public void pick(int x) { setLight(0, x / 100f); } }, endLight));
         b.addView(Ui.text(act, "Tone style", 15, Ui.INK, false), Ui.fullWidth(act, 8));
         Ui.Flow tones = new Ui.Flow(act);
         String[] tn = {"Classic", "Natural", "Film", "Neutral"};
@@ -2097,9 +2166,19 @@ public final class GameOverlay {
         if (m == 1) b.addView(liveRow("Light level (night to day)", Math.round(v[4] * 100), 0, 100, "%", new DmdPanel.IntPick() { public void pick(int x) { setLight(4, x / 100f); } }, endLight));
         else b.addView(Ui.text(act, m == 0 ? "The light the table's author set." : "Follows real daylight where you are (from your time zone): brighter by day, darker at night.", 12, Ui.FAINT, false));
 
+        final Settings.Group ml = Settings.placedGroup(act, "More lighting");
+        if (ml != null) {
+            LinearLayout more = fold(b, "game-light-more", "More lighting");
+            more.addView(Ui.text(act, "These are the same for every table and apply the next time a table starts.", 12, Ui.FAINT, false));
+            Settings.Group c = new Settings.Group();
+            c.title = "";
+            c.items.addAll(ml.items);
+            Settings.render(act, more, java.util.Collections.singletonList(c), new Settings.EngineValues(), true, "game-light");
+        }
+
         section(b, "Nudge");
         b.addView(liveRow("Nudge strength", Math.round(v[7] * 100), 0, 200, "%", new DmdPanel.IntPick() { public void pick(int x) { setLight(7, x / 100f); } }, null));
-        b.addView(Ui.text(act, "How hard a nudge pushes the table: low barely moves the ball, high can tilt it. (Screen shake is set separately in Settings.)", 12, Ui.FAINT, false));
+        b.addView(Ui.text(act, "How hard a nudge pushes the table, from the screen, keys or the controller's stick: low barely moves the ball, high can tilt it.", 12, Ui.FAINT, false));
     }
 
     private final Runnable endLight = new Runnable() { public void run() {

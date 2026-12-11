@@ -1,0 +1,26 @@
+diff --git a/apps/android/app/src/main/java/org/libsdl/app/SDLSurface.java b/apps/android/app/src/main/java/org/libsdl/app/SDLSurface.java
+index 66f58f3..8633e21 100644
+--- a/apps/android/app/src/main/java/org/libsdl/app/SDLSurface.java
++++ b/apps/android/app/src/main/java/org/libsdl/app/SDLSurface.java
+@@ -129,6 +129,8 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
+             return;
+         }
+ 
++        // VPX Plus: after folding / unfolding the view may sit on another display; read the current one
++        try { Display d = getDisplay(); if (d != null) mDisplay = d; } catch (Exception ignored) {}
+         mWidth = width;
+         mHeight = height;
+         int nDeviceWidth = width;
+diff --git a/src/core/Settings_properties.inl b/src/core/Settings_properties.inl
+index f143908..792c95c 100644
+--- a/src/core/Settings_properties.inl
++++ b/src/core/Settings_properties.inl
+@@ -819,7 +819,7 @@ PropFloatDyn(TableOverride, ViewCabWindowBot, "Window Bottom Z Ofs."s, "Height o
+ PropFloatSteppedDyn(TableOverride, ViewCabRotation, "Viewport Rotation"s, "Rotation of the rendered view in degrees (snapped to multiples of 90 degrees in Window mode)"s, 0.f, 360.f, 90.0f, 0.f);
+ 
+ PropFloatDyn(TableOverride, Difficulty, "Difficulty"s, "Overall difficulty (affects slope, flipper size, ball trajectories scattering,...)"s, 0.f, 1.f, 1.f);
+-PropFloatDyn(TableOverride, Exposure, "Camera Exposure"s, "Overall brightness scale for the rendered scene/table"s, 0.f, 2.f, 1.f);
++PropFloatDyn(TableOverride, Exposure, "Camera Exposure"s, "Overall brightness scale for the rendered scene/table"s, 0.f, 4.f, 1.f);
+ 
+ PropEnumDyn(TableOverride, ToneMapper, "Tonemapper"s, "Colors too bright to be displayed by low dynamic range monitors need to be mapped into a normalized range. Different mappers come at different tradeoffs, depending on each table's setup/lighting."s, int, 0, "Reinhard"s, "AgX"s, "Filmic"s, "Neutral"s);
+ 

@@ -93,88 +93,8 @@
   ]
  },
  {
-  "title": "Lighting",
-  "items": [
-   {
-    "section": "Player",
-    "key": "OverrideTableEmissionScale",
-    "label": "Set my own room lighting",
-    "desc": "Otherwise each table uses its own.",
-    "type": "bool",
-    "def": false
-   },
-   {
-    "section": "Player",
-    "key": "EmissionScale",
-    "label": "Room lighting",
-    "desc": "Night (0%) to daylight (100%).",
-    "type": "float",
-    "min": 0.0,
-    "max": 1.0,
-    "def": 1.0,
-    "percent": true
-   }
-  ]
- },
- {
   "title": "+Graphics details",
   "items": [
-   {
-    "section": "Player",
-    "key": "PFReflection",
-    "label": "Reflection Quality",
-    "desc": "Limit the quality of reflections for better performance.\n'Dynamic' is recommended and will give the best results, but may harm performance.\n'Static Only' has no performance cost (except for VR rendering).\nOther options feature different trade-offs between quality and performance.",
-    "type": "enum",
-    "def": 5.0,
-    "options": [
-     "Disable Reflections",
-     "Balls Only",
-     "Static Only",
-     "Static & Balls",
-     "Static & Unsynced Dynamic",
-     "Dynamic"
-    ]
-   },
-   {
-    "section": "Player",
-    "key": "SSRefl",
-    "label": "Additive Screen Space Reflection",
-    "desc": "Add global screen space reflections to the entire scene (for tables that enable them)",
-    "type": "bool",
-    "def": true
-   },
-   {
-    "section": "Player",
-    "key": "ForceBloomOff",
-    "label": "Disable Bloom",
-    "desc": "Disable postprocessed bloom filter (always disabled for HDR)",
-    "type": "bool",
-    "def": false
-   },
-   {
-    "section": "Player",
-    "key": "ForceMotionBlurOff",
-    "label": "Disable Motion Blur",
-    "desc": "Disable ball motion blur.\nThis feature is BGFX only (and not supported in VR, stereo or headtracking)",
-    "type": "bool",
-    "def": false
-   },
-   {
-    "section": "Player",
-    "key": "DisableAO",
-    "label": "Disable Ambient Occlusion",
-    "desc": "",
-    "type": "bool",
-    "def": false
-   },
-   {
-    "section": "Player",
-    "key": "DynamicAO",
-    "label": "Dynamic Ambient Occlusion",
-    "desc": "",
-    "type": "bool",
-    "def": true
-   },
    {
     "section": "Player",
     "key": "MSAASamples",
@@ -302,14 +222,6 @@
    },
    {
     "section": "Player",
-    "key": "DisableLightingForBalls",
-    "label": "Disable Ball Lighting",
-    "desc": "Disable lighting and reflection effects on balls, e.g. to help the visually handicapped",
-    "type": "bool",
-    "def": false
-   },
-   {
-    "section": "Player",
     "key": "BallTrail",
     "label": "Ball Trail",
     "desc": "Legacy Ball Trails, use as a replacement for ball motion blur on DirectX 9 or GL",
@@ -329,46 +241,8 @@
   ]
  },
  {
-  "title": "+Feel and controls",
+  "title": "+Controller rumble and plunger",
   "items": [
-   {
-    "section": "Player",
-    "key": "NudgeStrength",
-    "label": "Visual Nudge Strength",
-    "desc": "Changes the visual effect/screen shaking when nudging the table",
-    "type": "float",
-    "min": 0.0,
-    "max": 2.0,
-    "def": 1.0
-   },
-   {
-    "section": "Player",
-    "key": "KeyboardNudgeStrength",
-    "label": "Keyboard Nudge Strength",
-    "desc": "Strength of the keyboard nudging mode",
-    "type": "float",
-    "min": 0.0,
-    "max": 2.0,
-    "def": 1.0
-   },
-   {
-    "section": "Player",
-    "key": "SimulatedPlumb",
-    "label": "Plumb Simulation",
-    "desc": "Enable/Disable mechanical Tilt plumb simulation",
-    "type": "bool",
-    "def": true
-   },
-   {
-    "section": "Player",
-    "key": "PlumbThresholdAngle",
-    "label": "Plumb Threshold",
-    "desc": "Define threshold angle at which a Tilt is triggered",
-    "type": "float",
-    "min": 0.15,
-    "max": 15.0,
-    "def": 4.0
-   },
    {
     "section": "Player",
     "key": "PlungerRetract",
@@ -457,6 +331,100 @@
     "desc": "",
     "type": "bool",
     "def": false
+   }
+  ]
+ },
+ {
+  "title": "@More lighting",
+  "items": [
+   {
+    "section": "Player",
+    "key": "PFReflection",
+    "label": "Reflection Quality",
+    "desc": "Limit the quality of reflections for better performance.\n'Dynamic' is recommended and will give the best results, but may harm performance.\n'Static Only' has no performance cost (except for VR rendering).\nOther options feature different trade-offs between quality and performance.",
+    "type": "enum",
+    "def": 5.0,
+    "options": [
+     "Disable Reflections",
+     "Balls Only",
+     "Static Only",
+     "Static & Balls",
+     "Static & Unsynced Dynamic",
+     "Dynamic"
+    ]
+   },
+   {
+    "section": "Player",
+    "key": "SSRefl",
+    "label": "Additive Screen Space Reflection",
+    "desc": "Add global screen space reflections to the entire scene (for tables that enable them)",
+    "type": "bool",
+    "def": true
+   },
+   {
+    "section": "Player",
+    "key": "DisableAO",
+    "label": "Disable Ambient Occlusion",
+    "desc": "",
+    "type": "bool",
+    "def": false
+   },
+   {
+    "section": "Player",
+    "key": "DynamicAO",
+    "label": "Dynamic Ambient Occlusion",
+    "desc": "",
+    "type": "bool",
+    "def": true
+   },
+   {
+    "section": "Player",
+    "key": "ForceMotionBlurOff",
+    "label": "Disable Motion Blur",
+    "desc": "Disable ball motion blur.\nThis feature is BGFX only (and not supported in VR, stereo or headtracking)",
+    "type": "bool",
+    "def": false
+   },
+   {
+    "section": "Player",
+    "key": "DisableLightingForBalls",
+    "label": "Disable Ball Lighting",
+    "desc": "Disable lighting and reflection effects on balls, e.g. to help the visually handicapped",
+    "type": "bool",
+    "def": false
+   }
+  ]
+ },
+ {
+  "title": "@Nudge",
+  "items": [
+   {
+    "section": "Player",
+    "key": "NudgeStrength",
+    "label": "Screen shake on nudge",
+    "desc": "Changes the visual effect/screen shaking when nudging the table",
+    "type": "float",
+    "min": 0.0,
+    "max": 2.0,
+    "def": 1.0
+   },
+   {
+    "section": "Player",
+    "key": "SimulatedPlumb",
+    "label": "Tilt bob (plumb) simulation",
+    "desc": "Enable/Disable mechanical Tilt plumb simulation",
+    "type": "bool",
+    "def": true
+   },
+   {
+    "section": "Player",
+    "key": "PlumbThresholdAngle",
+    "label": "Tilt sensitivity (plumb angle)",
+    "desc": "Define threshold angle at which a Tilt is triggered",
+    "type": "float",
+    "min": 0.15,
+    "max": 15.0,
+    "def": 4.0
    }
   ]
  }
