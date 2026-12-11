@@ -1229,7 +1229,7 @@ public final class GameOverlay {
         b.addView(seg, Ui.fullWidth(act, 4));
         b.addView(Ui.text(act, mode == 0 ? "Classic: the table's original look, as its author set it up."
                 : mode == 1 ? "Camera: a real camera looking at the table. Natural perspective."
-                : "Window: for cabinets only. Pick Classic or Camera on a phone.", 12, Ui.FAINT, false));
+                : "Window: for cabinets only. Pick Classic or Camera on a handheld device.", 12, Ui.FAINT, false));
 
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);

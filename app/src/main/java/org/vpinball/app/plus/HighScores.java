@@ -277,7 +277,7 @@ public final class HighScores {
                     long sum = 0;
                     for (long v : s) sum += v;
                     // a game only counts once its score has actually moved during play (not memory from before)
-                    if (lastScoreSum >= 0 && sum != lastScoreSum && sum > 0) played = true;
+                    if (lastScoreSum > 0 && sum != lastScoreSum && sum > 0) played = true;
                     lastScoreSum = sum;
                     if (sum > 0) lastScores = s;
                 }

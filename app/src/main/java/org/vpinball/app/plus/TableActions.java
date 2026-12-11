@@ -36,15 +36,15 @@ public final class TableActions {
     public static void remove(final Activity a, final Vpx.Table t, final Runnable changed) {
         final String name = Meta.info(a, t.base).name;
         Ui.popup(a, "Remove " + name + "?",
-                "Remove from my list: the table disappears from Tables; its files stay on the phone (adding it again brings it back).\n\n"
-                        + "Delete from this phone: the table file is deleted, and the files you choose with it.",
+                "Remove from my list: the table disappears from Tables; its files stay on the device (adding it again brings it back).\n\n"
+                        + "Delete from this device: the table file is deleted, and the files you choose with it.",
                 null,
                 "Remove from my list", new Runnable() { public void run() {
                     Vpx.hide(a, t.vpx);
                     Ui.toast(a, name + " removed from your list");
                     if (changed != null) changed.run();
                 } },
-                "Delete from this phone…", new Runnable() { public void run() { deleteDialog(a, t, changed); } },
+                "Delete from this device…", new Runnable() { public void run() { deleteDialog(a, t, changed); } },
                 "Cancel", null);
     }
 

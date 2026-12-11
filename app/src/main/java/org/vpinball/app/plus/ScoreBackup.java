@@ -123,7 +123,7 @@ public final class ScoreBackup {
         hs(a).edit().putBoolean("backupOffered", true).apply();
         Ui.popup(a, "Back up your scores with Google?",
                 "Your scores are already kept in the VPX Plus folder. Sign in with Google to also keep them in the cloud, "
-                        + "so they come back even if the app and its folder are deleted, or on a new phone. Only your scores are stored.",
+                        + "so they come back even if the app and its folder are deleted, or on a new device. Only your scores are stored.",
                 null, "Sign in with Google", new Runnable() { public void run() { signIn(a, null); } }, "Not now", null);
     }
 
@@ -137,7 +137,7 @@ public final class ScoreBackup {
         r.addView(Ui.button(a, signedIn(a) ? "Sign out" : "Sign in with Google", !signedIn(a), new Runnable() { public void run() {
             if (signedIn(a)) {
                 hs(a).edit().remove("fbRefresh").remove("fbUid").remove("fbEmail").apply();
-                Ui.toast(a, "Signed out. Your scores stay on this phone.");
+                Ui.toast(a, "Signed out. Your scores stay on this device.");
                 if (a instanceof HomeActivity) ((HomeActivity) a).show(4);
             } else signIn(a, new Runnable() { public void run() { if (a instanceof HomeActivity) ((HomeActivity) a).show(4); } });
         } }), Ui.fullWidth(a, 8));
@@ -180,7 +180,7 @@ public final class ScoreBackup {
                         }
                     });
         } catch (Throwable t) {
-            Ui.popup(a, "Couldn't sign in", "Google sign-in isn't available on this phone.", null, "OK", null);
+            Ui.popup(a, "Couldn't sign in", "Google sign-in isn't available on this device.", null, "OK", null);
         }
     }
 

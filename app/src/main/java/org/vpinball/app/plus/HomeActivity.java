@@ -239,7 +239,7 @@ public final class HomeActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.addView(title(this, "Welcome to VPX Plus"));
-        col.addView(text(this, "Two quick steps and you're playing. Everything stays on this phone.", 15, MUTE, false));
+        col.addView(text(this, "Two quick steps and you're playing. Everything stays on this device.", 15, MUTE, false));
 
         boolean access = Vpx.hasAllFilesAccess();
         LinearLayout c1 = card(this);

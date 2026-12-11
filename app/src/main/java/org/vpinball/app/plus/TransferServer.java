@@ -115,7 +115,7 @@ public final class TransferServer {
             int q = target.indexOf('?');
             if (q >= 0) { path = target.substring(0, q); query = target.substring(q + 1); }
             String prefix = "/" + code;
-            if (!path.startsWith(prefix)) { send(out, 403, "text/plain", "Open the address shown on the phone, including its code.".getBytes("UTF-8")); s.close(); return; }
+            if (!path.startsWith(prefix)) { send(out, 403, "text/plain", "Open the address shown on the device, including its code.".getBytes("UTF-8")); s.close(); return; }
             path = path.substring(prefix.length());
             if (path.length() == 0) {
                 String h = "HTTP/1.1 302 Found\r\nLocation: " + prefix + "/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
@@ -192,7 +192,7 @@ public final class TransferServer {
         if (name.length() == 0 || name.startsWith(".") || name.contains("..")) return "{\"ok\":false,\"error\":\"Bad file name\"}";
         if (len <= 0) return "{\"ok\":false,\"error\":\"Empty file\"}";
         File dir = destFor(name, dest);
-        if (dir == null) return "{\"ok\":false,\"error\":\"Choose a VPX folder on the phone first\"}";
+        if (dir == null) return "{\"ok\":false,\"error\":\"Choose a VPX folder on the device first\"}";
         dir.mkdirs();
         File part = new File(dir, name + ".part");
         File fin = new File(dir, name);
@@ -272,7 +272,7 @@ public final class TransferServer {
             + "<option value=tables>tables (tables, backglasses, images, .ini)</option><option value=roms>pinmame/roms (ROM .zip)</option>"
             + "<option value=altcolor>pinmame/altcolor (Serum, VNI)</option><option value=altsound>pinmame/altsound</option>"
             + "<option value=nvram>pinmame/nvram</option><option value=music>music</option></select></div>"
-            + "<div id=q></div><h2>On the phone</h2><div id=lib><small>Loading…</small></div></main><script>"
+            + "<div id=q></div><h2>On the device</h2><div id=lib><small>Loading…</small></div></main><script>"
             + "const $=s=>document.querySelector(s),q=$('#q'),drop=$('#drop'),inp=$('#f');"
             + "const esc=s=>String(s).replace(/[&<>\"']/g,c=>'&#'+c.charCodeAt(0)+';');"
             + "const mb=n=>(n/1048576).toFixed(n>1e8?0:1)+' MB';"
@@ -290,10 +290,10 @@ public final class TransferServer {
             + "x.upload.onprogress=e=>{el.querySelector('i').style.width=(e.loaded/e.total*100)+'%';el.querySelector('.st').textContent=Math.round(e.loaded/e.total*100)+'%'};"
             + "x.onload=()=>{let r={};try{r=JSON.parse(x.responseText)}catch(e){}const st=el.querySelector('.st');"
             + "if(r.ok){st.className='st ok';st.textContent='Saved to '+r.path;el.querySelector('i').style.width='100%'}else{st.className='st err';st.textContent=r.error||'Failed'}lib();res()};"
-            + "x.onerror=()=>{const st=el.querySelector('.st');st.className='st err';st.textContent='Connection lost. Is the Transfer tab still open on the phone?';res()};x.send(f)})}"
+            + "x.onerror=()=>{const st=el.querySelector('.st');st.className='st err';st.textContent='Connection lost. Is the Transfer tab still open on the device?';res()};x.send(f)})}"
             + "function lib(){fetch('list').then(r=>r.json()).then(d=>{$('#lib').innerHTML='<p>'+d.tables.length+' tables, '+d.roms.length+' ROMs, '+mb(d.free)+' free</p>'"
             + "+'<ul>'+d.tables.map(t=>'<li>'+esc(t.name)+' <small>'+mb(t.size)+'</small></li>').join('')+'</ul>'"
-            + "+(d.roms.length?'<p>ROMs: '+d.roms.map(esc).join(', ')+'</p>':'')}).catch(()=>{$('#lib').innerHTML='<small>Phone not reachable.</small>'})}lib();"
+            + "+(d.roms.length?'<p>ROMs: '+d.roms.map(esc).join(', ')+'</p>':'')}).catch(()=>{$('#lib').innerHTML='<small>Device not reachable.</small>'})}lib();"
             + "</script></body></html>";
     }
 }

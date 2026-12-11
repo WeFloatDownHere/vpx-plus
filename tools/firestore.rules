@@ -1,0 +1,40 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // World high scores: anyone can read; anyone can add a new score (never change or delete one).
+    match /scores/{id} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly(['rom', 'game', 'initials', 'score', 'player', 'dmd', 'cc', 'device', 'at'])
+        && request.resource.data.keys().hasAll(['rom', 'game', 'initials', 'score', 'player', 'dmd', 'at'])
+        && request.resource.data.rom is string && request.resource.data.rom.size() <= 32
+        && request.resource.data.game is string && request.resource.data.game.size() <= 60
+        && request.resource.data.initials is string && request.resource.data.initials.size() <= 3
+        && request.resource.data.score is int && request.resource.data.score > 0
+        && request.resource.data.player is int && request.resource.data.player >= 1 && request.resource.data.player <= 6
+        && request.resource.data.dmd is string && request.resource.data.dmd.size() <= 900000
+        && (!('cc' in request.resource.data) || (request.resource.data.cc is string && request.resource.data.cc.matches('^[A-Z]{2}$')))
+        && (!('device' in request.resource.data) || (request.resource.data.device is string && request.resource.data.device.size() <= 80))
+        && request.resource.data.at == request.time;
+      allow update, delete: if false;
+    }
+
+    // Anonymous play counts: a name and a counter that only goes up by one.
+    match /plays/{id} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly(['name', 'count'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80
+        && request.resource.data.count == 1;
+      allow update: if request.resource.data.keys().hasOnly(['name', 'count'])
+        && request.resource.data.name == resource.data.name
+        && request.resource.data.count == resource.data.count + 1;
+      allow delete: if false;
+    }
+
+    // Google backup of "My scores": only the signed-in owner can read or write their own copy.
+    match /backups/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid
+        && (request.method == 'get' || request.method == 'delete' || request.resource.data.keys().hasOnly(['data', 'email']));
+    }
+  }
+}

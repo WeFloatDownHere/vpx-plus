@@ -134,9 +134,9 @@ public final class SettingsPanel {
     /** One tap sets render scale, smoothing, reflections, frame rate and texture size together. */
     static final String[] GFX_NAMES = {"Battery saver", "Balanced", "Best looking"};
     static final String[] GFX_ABOUT = {
-        "Smooth and cool-running: 30 frames a second, lighter effects. Good for older phones or long sessions.",
-        "The default: 60 frames a second with good reflections. Right for most phones.",
-        "Sharpest picture and every effect, as fast as the screen allows. Best on recent, powerful phones; uses more battery."};
+        "Smooth and cool-running: 30 frames a second, lighter effects. Good for older devices or long sessions.",
+        "The default: 60 frames a second with good reflections. Right for most devices.",
+        "Sharpest picture and every effect, as fast as the screen allows. Best on recent, powerful devices; uses more battery."};
     // AAFactor, MSAASamples, FXAA, PFReflection, SSRefl, DynamicAO, MaxFramerate, MaxTexDimension
     static final float[][] GFX_VALUES = {
         {0.75f, 0, 1, 2, 0, 0, 30, 2048},

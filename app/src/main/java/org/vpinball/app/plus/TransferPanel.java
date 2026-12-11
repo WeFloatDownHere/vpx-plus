@@ -37,7 +37,7 @@ public final class TransferPanel {
         } else {
             String url = server.url();
             c.addView(text(a, "On your computer, open:", 15, MUTE, false));
-            TextView u = text(a, url != null ? url : "No Wi-Fi address. Connect the phone to Wi-Fi.", 22, url != null ? ACCENT : BAD, true);
+            TextView u = text(a, url != null ? url : "No Wi-Fi address. Connect the device to Wi-Fi.", 22, url != null ? ACCENT : BAD, true);
             u.setTextIsSelectable(false);
             u.setPadding(0, px(a, 6), 0, px(a, 6));
             c.addView(u);

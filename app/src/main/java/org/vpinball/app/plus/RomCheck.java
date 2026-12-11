@@ -62,7 +62,7 @@ public final class RomCheck {
 
     public static final Source OWN_FILES = new Source() {
         public String label() { return "Your own file"; }
-        public String explain(String rom) { return "Choose " + rom + ".zip on this phone. It is checked, then put in the ROMs folder."; }
+        public String explain(String rom) { return "Choose " + rom + ".zip on this device. It is checked, then put in the ROMs folder."; }
     };
 
     public static final Source[] SOURCES = {OWN_FILES};

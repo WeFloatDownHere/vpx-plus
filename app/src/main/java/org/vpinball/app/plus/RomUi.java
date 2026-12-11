@@ -30,7 +30,7 @@ public final class RomUi {
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("*/*");
         i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"});
-        try { a.startActivityForResult(i, REQ_ROM); } catch (Exception e) { Ui.toast(a, "No file picker on this phone."); }
+        try { a.startActivityForResult(i, REQ_ROM); } catch (Exception e) { Ui.toast(a, "No file picker on this device."); }
     }
 
     /** Call from onActivityResult; returns true when it was the ROM picker. */
@@ -124,7 +124,7 @@ public final class RomUi {
         String text = "This table needs " + names(missing) + (missing.size() == 1 ? ", which isn't" : ", which aren't") + " in your ROMs folder."
                 + (why != null ? "\n\nWhat happened: " + why : "")
                 + (RomFetch.enabled(a) ? "\n\nRetry tries all your sources again (add another source in Settings ▸ ROM management), or add the file yourself."
-                                       : "\n\nAdd the file from your phone, or set up automatic ROM downloads in Settings ▸ ROM management.");
+                                       : "\n\nAdd the file from your device, or set up automatic ROM downloads in Settings ▸ ROM management.");
         final List<String> roms = new ArrayList<String>(missing);
         Runnable add = new Runnable() { public void run() { pickZip(a, missing.get(0), new Runnable() { public void run() { ensure(a, roms, ready); } }); } };
         if (RomFetch.enabled(a))
@@ -210,7 +210,7 @@ public final class RomUi {
         } }), Ui.fullWidth(a, 6));
 
         box.addView(Ui.divider(a), Ui.fullWidth(a, 12));
-        box.addView(Ui.button(a, "Import a ROM zip from this phone", false, new Runnable() { public void run() { pickZip(a, null, refresh); } }), Ui.fullWidth(a, 10));
+        box.addView(Ui.button(a, "Import a ROM zip from this device", false, new Runnable() { public void run() { pickZip(a, null, refresh); } }), Ui.fullWidth(a, 10));
         box.addView(Ui.button(a, "Installed ROMs", false, new Runnable() { public void run() {
             List<String> roms = DmdColors.installedRoms(a);
             StringBuilder sb = new StringBuilder();
