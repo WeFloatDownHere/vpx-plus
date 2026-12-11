@@ -40,6 +40,13 @@ public final class SettingsPanel {
         lk.addView(GameOverlay.themePicker(a, new Runnable() { public void run() { Ui.applyTheme(a); a.recreate(); } }), fullWidth(a, 8));
         col.addView(lk);
 
+        // the ball's look
+        col.addView(header(a, "Ball"));
+        LinearLayout bl = card(a);
+        bl.setPadding(px(a, 14), px(a, 12), px(a, 14), px(a, 12));
+        bl.addView(BallLook.card(a));
+        col.addView(bl);
+
         // quality + orientation
         col.addView(header(a, "Quick setup"));
         LinearLayout q = card(a);

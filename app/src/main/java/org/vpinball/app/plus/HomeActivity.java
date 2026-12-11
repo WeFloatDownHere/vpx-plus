@@ -48,7 +48,7 @@ public final class HomeActivity extends Activity {
     private final ExecutorService io = Executors.newFixedThreadPool(2);
     private FrameLayout content;
     private LinearLayout nav;
-    private int tab;
+    int tab;
     private TablesTab tables;
     private View tablesView;
     private TransferPanel transfer;
@@ -277,6 +277,7 @@ public final class HomeActivity extends Activity {
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (RomUi.onResult(this, req, res, data)) return;
+        if (BallLook.onResult(this, req, res, data)) return;
         if (req != REQ_FOLDER || res != RESULT_OK || data == null || data.getData() == null) return;
         File f = Vpx.treeUriToFile(data.getData());
         if (f == null) { toast(this, "That folder can't be used. Pick one on internal storage or an SD card."); return; }
