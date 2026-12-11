@@ -36,7 +36,7 @@ public final class Inbox {
         if (imp != null) { imp.mkdirs(); dirs.add(imp); }
         Set<String> done = handled(c);
         List<File> out = new ArrayList<File>();
-        for (File f : Importer.scan(dirs)) if (!done.contains(Importer.key(f))) out.add(f);
+        for (File f : Importer.scan(dirs, Vpx.root(c))) if (!done.contains(Importer.key(f))) out.add(f);
         return out;
     }
 

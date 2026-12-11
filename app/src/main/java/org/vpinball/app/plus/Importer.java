@@ -153,7 +153,11 @@ public final class Importer {
                     break;
                 default: r.skipped.add(f.getName()); return r;
             }
-            if (removeSource && !r.placed.contains(f.getPath())) f.delete();
+            // never delete a file that is already part of the library, or the copy that was just placed
+            boolean placedHere = false;
+            String cf = canon(f);
+            for (String p : r.placed) if (cf != null && cf.equals(canon(new File(p)))) placedHere = true;
+            if (removeSource && !placedHere && !inLibrary(f, d) && !r.placed.isEmpty()) f.delete();
         } catch (IOException ex) {
             r.skipped.add(f.getName() + ": " + ex.getMessage());
         }
@@ -274,7 +278,7 @@ public final class Importer {
     static void place(File src, File dst, Result r) throws IOException {
         File parent = dst.getParentFile();
         if (parent != null) parent.mkdirs();
-        if (src.getCanonicalPath().equals(dst.getCanonicalPath())) { r.placed.add(dst.getPath()); return; }
+        if (src.getCanonicalPath().equals(dst.getCanonicalPath())) { r.placed.add(src.getPath()); return; }
         File part = new File(dst.getPath() + ".part");
         copy(new FileInputStream(src), part);
         if (dst.exists()) dst.delete();
@@ -295,21 +299,31 @@ public final class Importer {
     }
 
     /** Candidate files in the given folders (top level only). */
-    public static List<File> scan(List<File> dirs) {
+    public static List<File> scan(List<File> dirs) { return scan(dirs, null); }
+
+    /**
+     * Candidate files in the given folders. With library set, folders inside them are looked into too (3 deep), but
+     * never the library itself (tables, ROMs, everything VPX Plus already put in place).
+     */
+    public static List<File> scan(List<File> dirs, File library) {
         List<File> out = new ArrayList<File>();
-        for (File dir : dirs) scanDir(dir, out, 0);
+        String lib = canon(library);
+        for (File dir : dirs) scanDir(dir, out, library == null ? 99 : 0, lib);
         return out;
     }
 
-    /** One folder, and folders inside it (a download unpacked by the device's file manager, for example), 3 deep. */
-    static void scanDir(File dir, List<File> out, int depth) {
+    static void scanDir(File dir, List<File> out, int depth, String lib) {
         File[] l = dir == null ? null : dir.listFiles();
         if (l == null) return;
         for (File f : l) {
             if (f.getName().startsWith(".")) continue;
             if (f.isDirectory()) {
+                if (depth >= 3) continue;
                 String n = f.getName().toLowerCase(Locale.US);
-                if (depth < 3 && !n.equals("android") && !n.equals("vpx plus")) scanDir(f, out, depth + 1);
+                if (n.equals("android")) continue;
+                String cf = canon(f);
+                if (lib != null && cf != null && (cf.equals(lib) || cf.startsWith(lib + "/") || lib.startsWith(cf + "/"))) continue;
+                scanDir(f, out, depth + 1, lib);
                 continue;
             }
             if (!f.isFile() || f.getName().endsWith(".part")) continue;
@@ -318,6 +332,22 @@ public final class Importer {
                 if (wanted(f)) out.add(f);
             }
         }
+    }
+
+    static String canon(File f) {
+        if (f == null) return null;
+        try { return f.getCanonicalPath(); } catch (Exception e) { return f.getAbsolutePath(); }
+    }
+
+    /** True when f is inside one of the folders VPX Plus keeps the library in (so it must never be deleted). */
+    static boolean inLibrary(File f, Dest d) {
+        String cf = canon(f);
+        if (cf == null) return false;
+        for (File dir : new File[]{d.tables, d.roms, d.altcolor, d.altsound, d.nvram, d.music}) {
+            String cd = canon(dir);
+            if (cd != null && cf.startsWith(cd + "/")) return true;
+        }
+        return false;
     }
 
     public static String key(File f) { return f.getName() + "|" + f.length() + "|" + f.lastModified(); }

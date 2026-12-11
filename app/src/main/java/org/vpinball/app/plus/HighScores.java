@@ -746,7 +746,7 @@ public final class HighScores {
         rankUpdate[0] = showRank;
 
         // three initials on an on-screen keyboard (touch or controller), with backspace
-        String lastIni = prefs(a).getString("initials", "");
+        String lastIni = prefs(a).getString("initials", "").toUpperCase(Locale.US).replaceAll("[^A-Z]", "");
         final StringBuilder ini = new StringBuilder(lastIni.length() > 3 ? lastIni.substring(0, 3) : lastIni);
         final TextView[] slots = new TextView[3];
         LinearLayout slotRow = new LinearLayout(a);
@@ -769,7 +769,7 @@ public final class HighScores {
         col.addView(Ui.text(a, "Your initials", 14, Ui.MUTE, false), Ui.fullWidth(a, 12));
         col.addView(slotRow, Ui.fullWidth(a, 4));
         Ui.Flow keys = new Ui.Flow(a);
-        String abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        String abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
         for (int i = 0; i < abc.length(); i++) {
             final char ch = abc.charAt(i);
             TextView k = Ui.chip(a, String.valueOf(ch), false, new Runnable() { public void run() {

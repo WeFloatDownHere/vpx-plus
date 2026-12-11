@@ -46,17 +46,19 @@ public final class BallLook {
     public static View card(final Activity a) {
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.addView(Ui.text(a, "Give the ball a pattern or your own picture, with an optional decal on top. Shows the next time a table starts.", 13, Ui.MUTE, false));
+        col.addView(Ui.text(a, "Give the ball a pattern or your own picture, and put your own decal on top if you like. Shows the next time a table starts.", 13, Ui.MUTE, false));
         col.addView(row(a, false), Ui.fullWidth(a, 8));
         col.addView(row(a, true), Ui.fullWidth(a, 8));
         return col;
     }
 
     static View row(final Activity a, final boolean decal) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.px(a, 12), Ui.px(a, 10), Ui.px(a, 12), Ui.px(a, 10));
+        box.setBackground(Ui.round(Ui.SURFACE2, Ui.EDGE, Ui.px(a, 12), Ui.px(a, 1)));
         LinearLayout r = new LinearLayout(a);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(Ui.px(a, 12), Ui.px(a, 10), Ui.px(a, 12), Ui.px(a, 10));
-        r.setBackground(Ui.round(Ui.SURFACE2, Ui.EDGE, Ui.px(a, 12), Ui.px(a, 1)));
         ImageView img = new ImageView(a);
         img.setScaleType(ImageView.ScaleType.CENTER_CROP);
         String pick = chosen(a, decal);
@@ -68,13 +70,23 @@ public final class BallLook {
         LinearLayout t = new LinearLayout(a);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setPadding(Ui.px(a, 12), 0, 0, 0);
-        t.addView(Ui.text(a, decal ? "Ball decal" : "Ball pattern", 15, Ui.INK, true));
+        t.addView(Ui.text(a, decal ? "Ball decal" : "Ball image", 15, Ui.INK, true));
         t.addView(Ui.text(a, pick.length() == 0 ? (decal ? "None (the table's own)" : "The table's own ball") : pick.equals("own") ? "Your picture" : nice(pick), 13, Ui.MUTE, false));
         r.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        r.addView(Ui.text(a, "Change", 14, Ui.ACCENT, true));
-        r.setFocusable(true);
-        r.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { chooser(a, decal); } });
-        return r;
+        box.addView(r);
+        Ui.Flow btns = new Ui.Flow(a);
+        if (!decal) btns.addView(Ui.chip(a, "Choose a pattern", false, new Runnable() { public void run() { chooser(a); } }));
+        btns.addView(Ui.chip(a, "Use my own picture…", false, new Runnable() { public void run() { pickOwn(a, decal); } }));
+        if (pick.length() > 0) btns.addView(Ui.chip(a, decal ? "Remove" : "Use the table's own", false, new Runnable() { public void run() { apply(a, decal, ""); } }));
+        box.addView(btns, Ui.fullWidth(a, 8));
+        return box;
+    }
+
+    static void pickOwn(Activity a, boolean decal) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("image/*");
+        try { a.startActivityForResult(i, decal ? REQ_DECAL : REQ_BALL); } catch (Exception e) { Ui.toast(a, "No picture picker found"); }
     }
 
     static Bitmap thumb(Context c, String pick, boolean decal) {
@@ -88,24 +100,19 @@ public final class BallLook {
         } catch (Exception e) { return null; }
     }
 
-    static void chooser(final Activity a, final boolean decal) {
+    /** Pattern presets, for the ball image only. */
+    static void chooser(final Activity a) {
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
         final Ui.Flow grid = new Ui.Flow(a);
-        final String cur = chosen(a, decal);
+        final String cur = chosen(a, false);
         final android.app.Dialog[] dlg = new android.app.Dialog[1];
-        final Runnable[] close = {new Runnable() { public void run() { if (dlg[0] != null) dlg[0].dismiss(); } }};
-        grid.addView(tile(a, null, decal ? "None" : "Table's own", cur.length() == 0, new Runnable() { public void run() { apply(a, decal, ""); if (close[0] != null) close[0].run(); } }));
-        grid.addView(tile(a, null, "Your picture…", cur.equals("own"), new Runnable() { public void run() {
-            if (close[0] != null) close[0].run();
-            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType("image/*");
-            try { a.startActivityForResult(i, decal ? REQ_DECAL : REQ_BALL); } catch (Exception e) { Ui.toast(a, "No picture picker found"); }
+        for (final String p : PATTERNS) grid.addView(tile(a, p, nice(p), p.equals(cur), new Runnable() { public void run() {
+            if (dlg[0] != null) dlg[0].dismiss();
+            apply(a, false, p);
         } }));
-        for (final String p : PATTERNS) grid.addView(tile(a, p, nice(p), p.equals(cur), new Runnable() { public void run() { apply(a, decal, p); if (close[0] != null) close[0].run(); } }));
         col.addView(grid);
-        dlg[0] = Ui.popup(a, decal ? "Ball decal" : "Ball pattern", null, col, "Close", null);
+        dlg[0] = Ui.popup(a, "Ball pattern", null, col, "Close", null);
     }
 
     static View tile(Activity a, String pattern, String label, boolean on, final Runnable r) {

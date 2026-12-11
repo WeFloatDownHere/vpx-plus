@@ -9,7 +9,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasAll(['rom', 'game', 'initials', 'score', 'player', 'dmd', 'at'])
         && request.resource.data.rom is string && request.resource.data.rom.size() <= 32
         && request.resource.data.game is string && request.resource.data.game.size() <= 60
-        && request.resource.data.initials is string && request.resource.data.initials.size() <= 3
+        && request.resource.data.initials is string && request.resource.data.initials.matches('^[A-Z]{3}$')
         && request.resource.data.score is int && request.resource.data.score > 0
         && request.resource.data.player is int && request.resource.data.player >= 1 && request.resource.data.player <= 6
         && request.resource.data.dmd is string && request.resource.data.dmd.size() <= 900000

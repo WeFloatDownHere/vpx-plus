@@ -174,7 +174,6 @@ public final class GameOverlay {
         logStart = lg != null ? lg.length() : 0;
         rom = "";
         scores = new HighScores.Watch(a);
-        camFx = new CamFx(a);
         scores.setTitle(Meta.info(a, table).name);
         scores.onGameEnded = new Runnable() { public void run() {
             if (sheet == null && serviceBar == null) toast("Game over. Menu ▸ Submit score to post it.");
@@ -277,7 +276,6 @@ public final class GameOverlay {
     }
 
     public void shutdown() {
-        camFx.stop();
         scores.keepLast();
         scores.stop();
         try {
@@ -796,7 +794,6 @@ public final class GameOverlay {
 
     private boolean keepPlace;
     private LinearLayout menuTabs;
-    private CamFx camFx;
     private int chipScrollX;
 
     /** Re-renders the current tab after a change, keeping the scroll position and the controller selection. */
@@ -1273,13 +1270,6 @@ public final class GameOverlay {
             if (i < 3) rot.addView(gap());
         }
         b.addView(rot);
-        section(b, "Experiments");
-        b.addView(Ui.text(act, "Future Pinball style views. They're new: if something looks odd, turn them off and the view goes back as it was.", 12, Ui.FAINT, false));
-        b.addView(Ui.toggleRow(act, "Ball cam", "The camera follows the ball up and down the table", camFx.ballCam(), new Ui.ToggleListener() {
-            public void set(boolean on) { camFx.set(on, camFx.lookAround()); } }));
-        b.addView(Ui.toggleRow(act, "Look around", "Tilt your device to lean over the glass and look around the table", camFx.lookAround(), new Ui.ToggleListener() {
-            public void set(boolean on) { camFx.set(camFx.ballCam(), on); } }));
-
         b.addView(bigButton(mode == 0 ? "Restore the table's view" : "Restore the default camera", false, new Runnable() { public void run() {
             float[] d = viewDefaults(mode);
             prefs.edit().remove(modeKey(mode)).apply();
