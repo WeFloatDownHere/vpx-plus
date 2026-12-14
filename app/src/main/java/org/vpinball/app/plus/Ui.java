@@ -61,7 +61,7 @@ public final class Ui {
 
     /** In-game menu opacity, 10..100 (%). */
     /** The game menu's background opacity, 0..100 (only the background: text and controls stay solid). */
-    public static int menuOpacity(Context c) { return Math.max(0, Math.min(100, Vpx.prefs(c).getInt("menuOpacity2", 20))); }
+    public static int menuOpacity(Context c) { return Math.max(0, Math.min(100, Vpx.prefs(c).getInt("menuOpacity2", 50))); }
 
     public static int withAlpha(int color, int pct) { return (color & 0x00FFFFFF) | (Math.round(255 * pct / 100f) << 24); }
 
@@ -237,7 +237,9 @@ public final class Ui {
         private final int gap;
         public Flow(Context c) { super(c); gap = px(c, 8); }
         @Override protected void onMeasure(int ws, int hs) {
-            int maxW = MeasureSpec.getSize(ws);
+            // honours its padding (a boxed row of chips isn't cut off at the edges)
+            int full = MeasureSpec.getSize(ws), pl = getPaddingLeft(), pr = getPaddingRight(), pt = getPaddingTop(), pb = getPaddingBottom();
+            int maxW = Math.max(0, full - pl - pr);
             int x = 0, y = 0, rowH = 0;
             for (int i = 0; i < getChildCount(); i++) {
                 View v = getChildAt(i);
@@ -247,15 +249,16 @@ public final class Ui {
                 x += v.getMeasuredWidth() + gap;
                 rowH = Math.max(rowH, v.getMeasuredHeight());
             }
-            setMeasuredDimension(maxW, y + rowH);
+            setMeasuredDimension(full, pt + y + rowH + pb);
         }
         @Override protected void onLayout(boolean ch, int l, int t, int r, int b) {
-            int maxW = r - l, x = 0, y = 0, rowH = 0;
+            int pl = getPaddingLeft(), pt = getPaddingTop();
+            int maxW = r - l - pl - getPaddingRight(), x = 0, y = 0, rowH = 0;
             for (int i = 0; i < getChildCount(); i++) {
                 View v = getChildAt(i);
                 if (v.getVisibility() == GONE) continue;
                 if (x > 0 && x + v.getMeasuredWidth() > maxW) { x = 0; y += rowH + gap; rowH = 0; }
-                v.layout(x, y, x + v.getMeasuredWidth(), y + v.getMeasuredHeight());
+                v.layout(pl + x, pt + y, pl + x + v.getMeasuredWidth(), pt + y + v.getMeasuredHeight());
                 x += v.getMeasuredWidth() + gap;
                 rowH = Math.max(rowH, v.getMeasuredHeight());
             }
@@ -307,4 +310,11 @@ public final class Ui {
     public static boolean empty(String s) { return TextUtils.isEmpty(s); }
     public static int alpha(int c, int a) { return (c & 0x00FFFFFF) | (a << 24); }
     public static int rgb(int r, int g, int b) { return Color.rgb(r, g, b); }
+
+    /** The standard touch feedback for a tappable row. */
+    public static android.graphics.drawable.Drawable ripple(Context c) {
+        android.util.TypedValue tv = new android.util.TypedValue();
+        c.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true);
+        try { return c.getResources().getDrawable(tv.resourceId, c.getTheme()); } catch (Exception e) { return null; }
+    }
 }

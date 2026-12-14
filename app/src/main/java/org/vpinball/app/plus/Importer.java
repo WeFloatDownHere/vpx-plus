@@ -1,5 +1,7 @@
 package org.vpinball.app.plus;
 
+import android.content.Context;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -63,7 +65,10 @@ public final class Importer {
     static volatile String pendingBase, pendingRom;
     static volatile long pendingUntil;
 
-    public static void expectFor(String tableBase, String rom) {
+    static volatile Context ctx;
+
+    public static void expectFor(Context c, String tableBase, String rom) {
+        ctx = c.getApplicationContext();
         pendingBase = tableBase; pendingRom = rom; pendingUntil = System.currentTimeMillis() + 3 * 3600 * 1000L;
     }
     static boolean pending() { return System.currentTimeMillis() < pendingUntil; }
@@ -136,6 +141,7 @@ public final class Importer {
 
     /** Imports one file. When removeSource is set the original is deleted once it has been placed. */
     public static Result importFile(File f, Dest d, boolean removeSource) {
+        Extras.stashed.clear();
         Result r = new Result();
         int kind = classify(f);
         try {
@@ -240,6 +246,7 @@ public final class Importer {
                 } else {
                     continue; // readme, screenshots in sub-folders, etc.
                 }
+                if (pending() && ctx != null) Extras.beforeReplace(ctx, target);
                 File parent = target.getParentFile();
                 if (parent != null) parent.mkdirs();
                 File part = new File(target.getPath() + ".part");
@@ -279,6 +286,8 @@ public final class Importer {
         File parent = dst.getParentFile();
         if (parent != null) parent.mkdirs();
         if (src.getCanonicalPath().equals(dst.getCanonicalPath())) { r.placed.add(src.getPath()); return; }
+        // a backglass / colour / sound for a table picked on its page: the one it replaces is kept aside, not lost
+        if (pending() && ctx != null) Extras.beforeReplace(ctx, dst);
         File part = new File(dst.getPath() + ".part");
         copy(new FileInputStream(src), part);
         if (dst.exists()) dst.delete();

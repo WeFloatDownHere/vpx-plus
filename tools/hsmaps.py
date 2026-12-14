@@ -42,6 +42,9 @@ for rom, path in idx.items():
             g = {'sc': [sub(x, 0, 0) for x in sc], 'go': sub(gs['game_over'], 0, 0)}
             if gs['game_over'].get('invert'): g['go']['inv'] = True
             if 'player_count' in gs: g['pc'] = sub(gs['player_count'], 0, 0)
+            if 'current_player' in gs:
+                g['cp'] = sub(gs['current_player'], 0, 0)
+                if 'offset' in gs['current_player']: g['cp']['off'] = num(gs['current_player']['offset'])
             entry['gs'] = g
         if 'volume' in gs and gs['volume'].get('encoding') in ('int', 'bcd'):
             vd = sub(gs['volume'], 0, 0)

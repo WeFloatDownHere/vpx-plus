@@ -99,6 +99,7 @@ static std::atomic<int> s_staticPrepassOff { 0 };
 // Engine -> app notifications (menu requests, new controllers, touch hint)
 
 bool g_vplusTriggerFlippers = false;
+int g_vplusRumblePad = -1;
 bool g_vplusHideTableDMD = false;
 extern bool (*g_vplusOpenMenuHook)(const string& page);
 extern void (*g_vplusControllerHook)(const string& deviceName);
@@ -360,7 +361,8 @@ JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_SetPreferMono(JNIEnv*,
 JNIEXPORT jboolean JNICALL Java_org_vpinball_app_jni_VPlusJNI_IsLoading(JNIEnv*, jclass)
 {
    Player* const p = g_pplayer;
-   return p && (p->m_isLoading || p->m_isStartupLoading) ? JNI_TRUE : JNI_FALSE;
+   // also until the first frames of play are drawn (textures being prepared on a table's first run come before them)
+   return p && (p->m_isLoading || p->m_isStartupLoading || p->m_overall_frames < 5) ? JNI_TRUE : JNI_FALSE;
 }
 
 // Lighting and nudge, live. what: 0 brightness (exposure 0..2), 1 tone style (0 Reinhard, 1 AgX, 2 Filmic, 3 Neutral),
@@ -383,11 +385,15 @@ JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_SetLight(JNIEnv*, jcla
       case 5: r->m_sceneLighting.SetLatitude(value); break;
       case 6: r->m_sceneLighting.SetLongitude(value); break;
       case 7:
-         // one strength for every way of nudging: touch / keys and the controller's stick
+         // touch (and keys) nudge strength
+         if (p->m_pininput.m_nudgeHandler)
+            p->m_pininput.m_nudgeHandler->SetKeyboardNudgeStrength(value);
+         return;
+      case 8:
+         // controller stick nudge strength (one bump per flick)
          if (p->m_pininput.m_nudgeHandler)
          {
             auto* nh = p->m_pininput.m_nudgeHandler.get();
-            nh->SetKeyboardNudgeStrength(value);
             for (int i = 0; i < nh->GetSensorCount(); i++)
                if (nh->GetSensor(i))
                   nh->GetSensor(i)->SetStrengthScale(value);
@@ -405,7 +411,7 @@ JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_SetLight(JNIEnv*, jcla
 // The current values of SetLight's 8 settings. False when no table is running.
 JNIEXPORT jboolean JNICALL Java_org_vpinball_app_jni_VPlusJNI_GetLight(JNIEnv* env, jclass, jfloatArray out)
 {
-   jfloat v[8] = {};
+   jfloat v[9] = {};
    bool ok = false;
    RunOnMain([&v, &ok]() {
       Player* const p = g_pplayer;
@@ -420,10 +426,14 @@ JNIEXPORT jboolean JNICALL Java_org_vpinball_app_jni_VPlusJNI_GetLight(JNIEnv* e
       v[5] = r->m_sceneLighting.GetLatitude();
       v[6] = r->m_sceneLighting.GetLongitude();
       v[7] = p->m_pininput.m_nudgeHandler ? p->m_pininput.m_nudgeHandler->GetKeyboardNudgeStrength() : 1.f;
+      v[8] = 1.f;
+      if (auto* nh = p->m_pininput.m_nudgeHandler.get())
+         for (int i = 0; i < nh->GetSensorCount(); i++)
+            if (nh->GetSensor(i)) { v[8] = nh->GetSensor(i)->GetStrengthScale(); break; }
       ok = true;
    });
    if (ok)
-      env->SetFloatArrayRegion(out, 0, 8, v);
+      env->SetFloatArrayRegion(out, 0, min(9, (int)env->GetArrayLength(out)), v);
    return ok ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -470,11 +480,55 @@ JNIEXPORT jint JNICALL Java_org_vpinball_app_jni_VPlusJNI_PrepareMachine(JNIEnv*
    if (status != 0) return -10 - status;
    for (int i = 0; i < 60 && !isRunning(); i++) SDL_Delay(50);
    if (!isRunning()) return -4;
-   SDL_Delay(runMs);
+   // Williams WPC machines start a fresh memory with "FACTORY SETTINGS RESTORED / BOOKKEEPING TOTALS CLEARED" and wait
+   // there for the operator. Out of sight, press the coin door Escape (Cancel) button a few times once it has booted, as
+   // an operator would; in attract mode that button does nothing. Other systems are left to boot on their own.
+   typedef uint64_t (*PmGenFn)();
+   typedef void (*PmSetSwitchFn)(int, int);
+   auto hwGen = (PmGenFn)dlsym(h, "PinmameGetHardwareGen");
+   auto setSwitch = (PmSetSwitchFn)dlsym(h, "PinmameSetSwitch");
+   const uint64_t gen = hwGen ? hwGen() : 0;
+   const bool wpc = (gen & 0xFFull) != 0; // WPC alphanumeric, DMD, Fliptronics, DCS, Security, WPC-95
+   PLOGI << "VPX Plus machine setup: hardware " << gen << (wpc ? " (WPC)" : "");
+   if (wpc && setSwitch)
+   {
+      SDL_Delay(runMs / 2);
+      for (int i = 0; i < 4; i++)
+      {
+         setSwitch(5, 1); // WPC coin door Escape
+         SDL_Delay(150);
+         setSwitch(5, 0);
+         SDL_Delay(1100);
+      }
+      SDL_Delay(2500); // let it settle in attract mode and save its memory
+   }
+   else
+      SDL_Delay(runMs);
    stop();
    for (int i = 0; i < 100 && isRunning(); i++) SDL_Delay(50);
    PLOGI << "VPX Plus machine setup done";
    return 0;
+}
+
+// Leaves the operator menus at once: restarts the running ROM (like the machine's own reset), which keeps every
+// setting already saved in its memory and boots straight back into attract mode. Returns false if no ROM runs.
+JNIEXPORT jboolean JNICALL Java_org_vpinball_app_jni_VPlusJNI_ResetMachine(JNIEnv*, jclass)
+{
+   void* h = dlopen("libpinmame.so", RTLD_NOW | RTLD_NOLOAD);
+   if (!h) return JNI_FALSE;
+   typedef int (*PmResetFn)();
+   auto reset = (PmResetFn)dlsym(h, "PinmameReset");
+   auto isRunning = (PmIntFn)dlsym(h, "PinmameIsRunning");
+   if (!reset || !isRunning || !isRunning()) return JNI_FALSE;
+   const int st = reset();
+   PLOGI << "VPX Plus: machine reset " << st;
+   return st == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+// Rumble only on the n-th connected controller (whose turn it is), or -1 for all of them.
+JNIEXPORT void JNICALL Java_org_vpinball_app_jni_VPlusJNI_SetRumblePad(JNIEnv*, jclass, jint index)
+{
+   g_vplusRumblePad = index;
 }
 
 // Game sound volume, 0..100. which: 0 backglass (ROM / music), 1 playfield (mechanical sounds). Applied live and saved.

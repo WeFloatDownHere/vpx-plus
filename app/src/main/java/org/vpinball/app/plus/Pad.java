@@ -67,6 +67,32 @@ public final class Pad {
         return has[0] && has[1];
     }
 
+    /** Every connected game controller, in the order they were connected (oldest first): controller 1, 2, … */
+    public static java.util.List<InputDevice> all() {
+        java.util.List<InputDevice> out = new java.util.ArrayList<InputDevice>();
+        java.util.HashSet<String> seen = new java.util.HashSet<String>();
+        int[] ids = InputDevice.getDeviceIds();
+        java.util.Arrays.sort(ids);
+        for (int id : ids) {
+            InputDevice d = InputDevice.getDevice(id);
+            if (!isPad(d)) continue;
+            String key = d.getDescriptor() != null ? d.getDescriptor() : String.valueOf(id);
+            if (seen.add(key)) out.add(d);
+        }
+        return out;
+    }
+
+    /** Which controller (0-based, in connection order) a device is, or -1. */
+    public static int indexOf(InputDevice d) {
+        if (d == null) return -1;
+        java.util.List<InputDevice> l = all();
+        for (int i = 0; i < l.size(); i++) {
+            InputDevice x = l.get(i);
+            if (x.getId() == d.getId() || (x.getDescriptor() != null && x.getDescriptor().equals(d.getDescriptor()))) return i;
+        }
+        return -1;
+    }
+
     /** The connected game controller (the last one used first), or null. */
     public static InputDevice connected() {
         if (lastPadId >= 0) {

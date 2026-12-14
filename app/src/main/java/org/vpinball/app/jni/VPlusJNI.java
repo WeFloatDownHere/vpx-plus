@@ -14,6 +14,12 @@ public final class VPlusJNI {
     /** Ball cam: the ball nearest the flippers: x, y, z, table bottom, table right. Returns how many balls are in play. */
     public static native int GetBall(float[] out);
 
+    /** Restarts the running ROM (leaves the operator menus at once, settings kept). False if no ROM is running. */
+    public static native boolean ResetMachine();
+
+    /** Rumble only on the n-th connected controller (whose turn it is); -1 = all. */
+    public static native void SetRumblePad(int index);
+
     public static native boolean GetView(float[] out13);
     public static native void EndViewEdit();
 

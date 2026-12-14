@@ -128,18 +128,21 @@ public final class ScoreBackup {
     }
 
     /** The Settings row: sign in / out, with what it does. */
-    public static View settingsRow(final Activity a) {
+    public static View settingsRow(final Activity a) { return settingsRow(a, 4); }
+
+    /** tab: the library tab to show again after signing in or out. */
+    public static View settingsRow(final Activity a, final int tab) {
         LinearLayout r = new LinearLayout(a);
         r.setOrientation(LinearLayout.VERTICAL);
         r.setPadding(0, Ui.px(a, 10), 0, Ui.px(a, 10));
-        r.addView(Ui.text(a, "Back up My scores with Google", 16, Ui.INK, false));
-        r.addView(Ui.text(a, signedIn(a) ? "On (" + email(a) + "). Your scores are also kept in the cloud." : "Off. Your scores are kept in the VPX Plus folder; sign in to also keep them in the cloud.", 13, Ui.MUTE, false));
+        r.addView(Ui.text(a, signedIn(a) ? "Google account: connected" : "Google account: not connected", 16, Ui.INK, false));
+        r.addView(Ui.text(a, signedIn(a) ? "Signed in as " + email(a) + ". Your scores are backed up in the cloud." : "Sign in to back up your scores in the cloud. They're always kept in the VPX Plus folder too.", 13, Ui.MUTE, false));
         r.addView(Ui.button(a, signedIn(a) ? "Sign out" : "Sign in with Google", !signedIn(a), new Runnable() { public void run() {
             if (signedIn(a)) {
                 hs(a).edit().remove("fbRefresh").remove("fbUid").remove("fbEmail").apply();
                 Ui.toast(a, "Signed out. Your scores stay on this device.");
-                if (a instanceof HomeActivity) ((HomeActivity) a).show(4);
-            } else signIn(a, new Runnable() { public void run() { if (a instanceof HomeActivity) ((HomeActivity) a).show(4); } });
+                if (a instanceof HomeActivity) ((HomeActivity) a).show(tab);
+            } else signIn(a, new Runnable() { public void run() { if (a instanceof HomeActivity) ((HomeActivity) a).show(tab); } });
         } }), Ui.fullWidth(a, 8));
         return r;
     }

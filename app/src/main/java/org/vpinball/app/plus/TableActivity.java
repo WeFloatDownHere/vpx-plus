@@ -82,15 +82,17 @@ public final class TableActivity extends Activity {
             final String r = all == null ? null : all.isEmpty() ? "" : all.get(0);
             // the result shown is the first ROM with a problem (or the first ROM when all are fine)
             RomCheck.Result first = RomCheck.check(TableActivity.this, r == null ? "" : r);
+            final java.util.HashMap<String, RomCheck.Result> each = new java.util.HashMap<String, RomCheck.Result>();
             if (all != null) for (String x : all) {
                 RomCheck.Result rx = RomCheck.check(TableActivity.this, x);
-                if (rx.warn()) { first = rx; break; }
+                each.put(x, rx);
+                if (rx.warn() && !first.warn()) first = rx;
             }
             final RomCheck.Result res = first;
             roms = all;
             ui.post(new Runnable() { public void run() {
                 romChecking = false;
-                rom = res.rom.length() > 0 ? res.rom : r; scanned = true; romResult = res;
+                rom = r != null && r.length() > 0 ? r : res.rom; scanned = true; romResult = res; romResults = each;
                 if (isFinishing()) return;
                 render();
                 if (after != null) after.run();
@@ -101,7 +103,8 @@ public final class TableActivity extends Activity {
     /** Play: the ROM is fetched (from the player's source) or asked for first when it's missing. */
     void play() {
         if (romResult == null) { toast(this, "Checking the ROM…"); checkRom(new Runnable() { public void run() { play(); } }); return; }
-        RomUi.ensure(this, roms, new Runnable() { public void run() { launch(); } });
+        RomUi.ensure(this, roms, new Runnable() { public void run() { recheckRom(); launch(); } });
+        RomUi.afterImport = new Runnable() { public void run() { if (!isFinishing()) recheckRom(); } };
     }
 
     void launch() {
@@ -111,11 +114,12 @@ public final class TableActivity extends Activity {
 
     void pickRom() {
         RomUi.pickZip(this, romResult != null && romResult.status == RomCheck.PARENT_MISSING ? romResult.parent : rom,
-                new Runnable() { public void run() { romResult = null; checkRom(null); } });
+                new Runnable() { public void run() { recheckRom(); } });
     }
 
     @Override protected void onActivityResult(int req, int res, android.content.Intent data) {
         super.onActivityResult(req, res, data);
+        if (Extras.onResult(this, req, res, data)) return;
         RomUi.onResult(this, req, res, data);
     }
 
@@ -141,8 +145,24 @@ public final class TableActivity extends Activity {
     }
 
     void render() {
+        // redraw the page where it is (no jump to the top)
+        final ScrollView sv = col.getParent() != null && col.getParent().getParent() instanceof ScrollView ? (ScrollView) col.getParent().getParent() : null;
+        final int sy = sv != null ? sv.getScrollY() : 0;
+        View f = getCurrentFocus();
+        if (f != null && !Pad.usingPad) f.clearFocus();
         renderInner();
         Pad.prepare(col);
+        if (sv != null && sy > 0) {
+            sv.scrollTo(0, sy);
+            sv.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                int tries;
+                public boolean onPreDraw() {
+                    if (sv.getScrollY() != sy) sv.scrollTo(0, sy);
+                    if (sv.getScrollY() == sy || ++tries > 5) sv.getViewTreeObserver().removeOnPreDrawListener(this);
+                    return true;
+                }
+            });
+        }
     }
 
     void renderInner() {
@@ -202,48 +222,55 @@ public final class TableActivity extends Activity {
         LinearLayout st = card(this);
         if (!scanned || romResult == null) statusRow(st, "ROM", "Checking the table and its ROM…", MUTE);
         else if (romResult.status == RomCheck.NOT_NEEDED) statusRow(st, "ROM", "Not needed. This table doesn't use PinMAME.", GOOD);
-        else if (romResult.status == RomCheck.MISSING || romResult.status == RomCheck.PARENT_MISSING || romResult.status == RomCheck.DAMAGED) {
-            String need = romResult.status == RomCheck.PARENT_MISSING ? romResult.parent : rom;
-            statusRow(st, "ROM missing: " + need + ".zip", romResult.status == RomCheck.DAMAGED ? "The zip you have is damaged; add it again."
-                    : RomFetch.enabled(this) ? "It will be downloaded from your ROM source when you press Play." : "Add it before playing.", BAD);
-            LinearLayout br = new LinearLayout(this);
-            if (RomFetch.enabled(this)) {
-                br.addView(button(this, "Download now", true, new Runnable() { public void run() {
-                    RomUi.ensure(TableActivity.this, roms, new Runnable() { public void run() { romResult = null; checkRom(null); } });
-                } }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(this, 46)) {{ rightMargin = px(TableActivity.this, 8); }});
+        else {
+            // every ROM the table uses (some need two or more), each with its own state
+            final List<String> missing = new ArrayList<String>();
+            List<String> all = roms != null && !roms.isEmpty() ? roms : java.util.Collections.singletonList(rom);
+            for (String r : all) {
+                RomCheck.Result rr = romResults.get(r);
+                boolean bad = rr == null ? Vpx.romZip(this, r) == null
+                        : rr.status == RomCheck.MISSING || rr.status == RomCheck.PARENT_MISSING || rr.status == RomCheck.DAMAGED;
+                if (bad) {
+                    String need = rr != null && rr.status == RomCheck.PARENT_MISSING ? rr.parent : r;
+                    missing.add(need);
+                    statusRow(st, "ROM missing: " + need + ".zip", rr != null && rr.status == RomCheck.DAMAGED ? "The zip you have is damaged; add it again."
+                            : RomFetch.enabled(this) ? "It will be downloaded from your ROM sources when you press Play." : "Add it before playing.", BAD);
+                } else statusRow(st, "ROM " + r, rr != null && rr.status == RomCheck.MISMATCH ? "Installed (it may be a different version than this table expects)." : "Installed.", GOOD);
             }
-            br.addView(button(this, "Add ROM file", false, new Runnable() { public void run() { pickRom(); } }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(this, 46)));
-            st.addView(br, Ui.fullWidth(this, 8));
-        } else statusRow(st, "ROM " + rom, romResult.status == RomCheck.MISMATCH ? "Installed (it may be a different version than this table expects)." : "Installed.", GOOD);
+            if (!missing.isEmpty()) {
+                Ui.Flow br = new Ui.Flow(this);
+                if (RomFetch.enabled(this)) {
+                    br.addView(button(this, "Check sources again", true, new Runnable() { public void run() {
+                        RomUi.ensure(TableActivity.this, missing, new Runnable() { public void run() { recheckRom(); } });
+                    } }));
+                }
+                br.addView(button(this, missing.size() == 1 ? "Add ROM file" : "Add " + missing.get(0) + ".zip", false, new Runnable() { public void run() {
+                    RomUi.pickZip(TableActivity.this, missing.get(0), new Runnable() { public void run() { recheckRom(); } });
+                } }));
+                st.addView(br, Ui.fullWidth(this, 8));
+            }
+        }
+        // backglass, color DMD, AltSound: tap one to switch, add, find more or turn it off
+        final Meta.Info fi = info;
+        final Extras.Refresh again = new Extras.Refresh() { public void run() { render(); } };
         st.addView(divider(this));
-        File b2s = Meta.findB2s(this, table.base);
-        statusRow(st, "Backglass", b2s != null ? "Found: " + b2s.getName() : "None. Optional: " + table.base + ".directb2s next to the table.", b2s != null ? GOOD : MUTE);
+        File b2s = Extras.active(this, Extras.B2S, table.base, rom);
+        int b2sOthers = Extras.aside(this, Extras.B2S, table.base, rom).size();
+        extraRow(st, "Backglass", b2s != null ? "In use: " + Extras.label(this, b2s) + more(b2sOthers) : "None" + more(b2sOthers) + ". Tap to add one.", b2s != null,
+                new Runnable() { public void run() { Extras.chooser(TableActivity.this, Extras.B2S, table.base, rom, fi.name, fi.manufacturer, fi.year, again); } });
         if (rom != null && rom.length() > 0) {
-            File pm = Vpx.activePinmame(this);
-            File ac = pm == null ? null : Vpx.childCI(Vpx.childCI(pm, "altcolor"), rom);
-            File as = pm == null ? null : Vpx.childCI(Vpx.childCI(pm, "altsound"), rom);
+            File ac = Extras.active(this, Extras.COLOR, table.base, rom);
+            int acOthers = Extras.aside(this, Extras.COLOR, table.base, rom).size();
             st.addView(divider(this));
-            statusRow(st, "Color DMD (Serum/VNI)", ac != null ? "Installed" : "Not installed (optional)", ac != null ? GOOD : MUTE);
+            extraRow(st, "Color DMD (Serum/VNI)", ac != null ? "In use: " + Extras.label(this, ac) + more(acOthers) : "Off" + more(acOthers) + ". Tap to add one.", ac != null,
+                    new Runnable() { public void run() { Extras.chooser(TableActivity.this, Extras.COLOR, table.base, rom, fi.name, fi.manufacturer, fi.year, again); } });
+            File as = Extras.active(this, Extras.SOUND, table.base, rom);
+            int asOthers = Extras.aside(this, Extras.SOUND, table.base, rom).size();
             st.addView(divider(this));
-            statusRow(st, "AltSound", as != null ? "Installed" : "Not installed (optional)", as != null ? GOOD : MUTE);
+            extraRow(st, "AltSound", as != null ? "In use: " + Extras.label(this, as) + more(asOthers) : "Off (the machine's own sound)" + more(asOthers) + ". Tap to add one.", as != null,
+                    new Runnable() { public void run() { Extras.chooser(TableActivity.this, Extras.SOUND, table.base, rom, fi.name, fi.manufacturer, fi.year, again); } });
         }
         col.addView(st);
-
-        // extras: pick a backglass, colour DMD or AltSound from the catalogue, any time
-        final Meta.Info fi = info;
-        Ui.Flow extras = new Ui.Flow(this);
-        extras.addView(Ui.chip(this, "Backglass…", false, new Runnable() { public void run() { Catalog.pickExtra(TableActivity.this, fi.name, fi.manufacturer, fi.year, "b2sFiles", "Backglass", table.base, rom); } }));
-        if (rom != null && rom.length() > 0) {
-            extras.addView(Ui.chip(this, "Color DMD…", false, new Runnable() { public void run() { Catalog.pickExtra(TableActivity.this, fi.name, fi.manufacturer, fi.year, "altColorFiles", "Color DMD", table.base, rom); } }));
-            extras.addView(Ui.chip(this, "AltSound…", false, new Runnable() { public void run() { Catalog.pickExtra(TableActivity.this, fi.name, fi.manufacturer, fi.year, "altSoundFiles", "AltSound", table.base, rom); } }));
-        }
-        extras.addView(Ui.chip(this, "Search table sites…", false, new Runnable() { public void run() {
-            LinearLayout b = new LinearLayout(TableActivity.this);
-            b.setOrientation(LinearLayout.VERTICAL);
-            b.addView(Catalog.searchElsewhere(TableActivity.this, fi.name));
-            Ui.popup(TableActivity.this, fi.name, null, b, "Close", null);
-        } }));
-        col.addView(extras, fullWidth(this, 8));
 
         // high scores
         if (rom != null && rom.length() > 0 && romResult != null && romResult.status != RomCheck.NOT_NEEDED) {
@@ -266,7 +293,20 @@ public final class TableActivity extends Activity {
 
         // DMD for this table
         col.addView(header(this, "DMD for this table"));
-        col.addView(DmdPanel.tableCard(this, table.base, rom, new Runnable() { public void run() { render(); } }));
+        // a change here only redraws this card: the page doesn't move
+        final android.widget.FrameLayout dmdHolder = new android.widget.FrameLayout(this);
+        final Runnable[] rebuildDmd = new Runnable[1];
+        rebuildDmd[0] = new Runnable() { public void run() {
+            View cur = dmdHolder.getChildAt(0);
+            int h = cur != null ? cur.getHeight() : 0;
+            dmdHolder.setMinimumHeight(h); // keep the page the same height while the card is redrawn
+            dmdHolder.removeAllViews();
+            dmdHolder.addView(DmdPanel.tableCard(TableActivity.this, table.base, rom, rebuildDmd[0]));
+            Pad.prepare(dmdHolder);
+            dmdHolder.post(new Runnable() { public void run() { dmdHolder.setMinimumHeight(0); } });
+        } };
+        dmdHolder.addView(DmdPanel.tableCard(this, table.base, rom, rebuildDmd[0]));
+        col.addView(dmdHolder);
 
         // settings
         col.addView(header(this, "Settings for this table"));
@@ -311,6 +351,34 @@ public final class TableActivity extends Activity {
         } }), fullWidth(this, 8));
         col.addView(danger);
         col.addView(text(this, table.vpx.getAbsolutePath(), 12, FAINT, false), fullWidth(this, 16));
+    }
+
+    static String more(int n) { return n <= 0 ? "" : " (+" + n + " more)"; }
+
+    /** A Ready-to-play row you can tap (backglass, color DMD, AltSound). */
+    void extraRow(LinearLayout parent, String title, String detail, boolean on, final Runnable tap) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        r.setPadding(0, px(this, 10), 0, px(this, 10));
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.addView(text(this, title, 16, INK, true));
+        t.addView(text(this, detail, 13, on ? GOOD : MUTE, false));
+        r.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        r.addView(text(this, "Change ›", 14, ACCENT, true));
+        r.setFocusable(true);
+        r.setBackground(Ui.ripple(this));
+        r.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { tap.run(); } });
+        parent.addView(r);
+    }
+
+    /** After a ROM was added or downloaded: check again and show the new state. */
+    java.util.HashMap<String, RomCheck.Result> romResults = new java.util.HashMap<String, RomCheck.Result>();
+
+    void recheckRom() {
+        romResult = null;
+        romChecking = false;
+        checkRom(null);
     }
 
     void statusRow(LinearLayout parent, String title, String detail, int color) {

@@ -1,0 +1,161 @@
+diff --git a/src/core/LoadingUIController.cpp b/src/core/LoadingUIController.cpp
+index cf168b4..2dd9595 100644
+--- a/src/core/LoadingUIController.cpp
++++ b/src/core/LoadingUIController.cpp
+@@ -78,7 +78,8 @@ void LoadingUIController::PumpTextureLoadFrame(Player& host, TextureLoadStats& s
+       if (m_textureLoadUiActive)
+       {
+          m_isLoading = true;
+-         if (!host.m_liveUI->m_inGameUI.IsOpened())
++         // VPX Plus: the app keeps its own loading screen up until the table plays: no "Preparing" page of ours
++         if (!g_isMobile && !host.m_liveUI->m_inGameUI.IsOpened())
+             host.m_liveUI->m_inGameUI.Open("progress/preparing"s);
+          host.m_playfieldWnd->Show();
+       }
+diff --git a/src/input/SDLInputHandler.h b/src/input/SDLInputHandler.h
+index cac5cfc..0077e9c 100644
+--- a/src/input/SDLInputHandler.h
++++ b/src/input/SDLInputHandler.h
+@@ -2,6 +2,7 @@
+ 
+ #pragma once
+ extern bool g_vplusTriggerFlippers; // VPX Plus: false = flippers on the shoulder buttons
++extern int g_vplusRumblePad; // VPX Plus: -1 = every controller rumbles, else only the n-th connected controller (whose turn it is)
+ 
+ #include <filesystem>
+ 
+@@ -51,15 +52,21 @@ public:
+ 
+    void PlayRumble(const float lowFrequencySpeed, const float highFrequencySpeed, const int ms_duration, const bool kickLow, const bool kickHigh) override
+    {
++      const int only = g_vplusRumblePad;
++      int index = -1;
+       for (auto joy : m_joysticks)
+       {
++         index++;
++         if (only >= 0 && only < (int)m_joysticks.size() && index != only)
++            continue;
+          Uint16 lowFreq = (Uint16)(GamepadMotorLevel(lowFrequencySpeed, kickLow) * 65535.0f);
+          Uint16 highFreq = (Uint16)(GamepadMotorLevel(highFrequencySpeed, kickHigh) * 65535.0f);
+          SDL_RumbleJoystick(joy, lowFreq, highFreq, ms_duration);
+       }
+ 
+       #ifdef __ANDROID__
+-         if (m_deviceVibrator)
++         // VPX Plus: the device itself only vibrates when nobody holds a controller (touch play)
++         if (m_deviceVibrator && m_joysticks.empty())
+          {
+             SDL_HapticEffect effect = {};
+             effect.leftright.type = SDL_HAPTIC_LEFTRIGHT;
+@@ -544,6 +551,7 @@ private:
+                const uint16_t southButton = GetGamepadButton(SDL_GAMEPAD_BUTTON_SOUTH, bindings, nBindings);
+                const uint16_t northButton = GetGamepadButton(SDL_GAMEPAD_BUTTON_NORTH, bindings, nBindings);
+                const uint16_t eastButton = GetGamepadButton(SDL_GAMEPAD_BUTTON_EAST, bindings, nBindings);
++               const uint16_t westButton = GetGamepadButton(SDL_GAMEPAD_BUTTON_WEST, bindings, nBindings);
+                const uint16_t backButton = GetGamepadButton(SDL_GAMEPAD_BUTTON_BACK, bindings, nBindings);
+                const uint16_t startButton = GetGamepadButton(SDL_GAMEPAD_BUTTON_START, bindings, nBindings);
+                const uint16_t dpadLeftButton = GetGamepadButton(SDL_GAMEPAD_BUTTON_DPAD_LEFT, bindings, nBindings);
+@@ -553,7 +561,7 @@ private:
+                if (leftTrigger != 0xFFFF && rightTrigger != 0xFFFF && leftShoulder != 0xFFFF && rightShoulder != 0xFFFF && northButton != 0xFFFF && eastButton != 0xFFFF
+                   && southButton != 0xFFFF && backButton != 0xFFFF && startButton != 0xFFFF && leftStickX != 0xFFFF && leftStickY != 0xFFFF && rightStickY != 0xFFFF)
+                {
+-                  auto defaultMapping = [this, deviceId, leftTrigger, rightTrigger, leftShoulder, rightShoulder, leftStickX, leftStickY, rightStickY, southButton, northButton, eastButton,
++                  auto defaultMapping = [this, deviceId, leftTrigger, rightTrigger, leftShoulder, rightShoulder, leftStickX, leftStickY, rightStickY, southButton, northButton, eastButton, westButton,
+                                            backButton, startButton, dpadLeftButton, dpadRightButton, dpadUpButton, dpadDownButton](InputManager::MappingSetupHandler& map)
+                   {
+                      if (g_vplusTriggerFlippers)
+@@ -578,6 +586,8 @@ private:
+                      map.MapAction(ButtonMapping::Create(deviceId, northButton), m_pininput.GetAddCreditActionId(0));
+                      map.MapAction(ButtonMapping::Create(deviceId, eastButton), m_pininput.GetStartActionId());
+                      map.MapAction(ButtonMapping::Create(deviceId, southButton), m_pininput.GetLaunchBallActionId());
++                     if (westButton != 0xFFFF)
++                        map.MapAction(ButtonMapping::Create(deviceId, westButton), m_pininput.GetExtraBallActionId()); // VPX Plus: Square / X = Extra ball / Buy-in
+                      map.MapAction(ButtonMapping::Create(deviceId, backButton), m_pininput.GetOpenInGameUIActionId());
+                      map.MapAction(ButtonMapping::Create(deviceId, startButton), m_pininput.GetOpenInGameUIActionId()); // VPX Plus: Options/Menu opens the menu
+                      if (dpadLeftButton != 0xFFFF && dpadRightButton != 0xFFFF && dpadUpButton != 0xFFFF && dpadDownButton != 0xFFFF)
+diff --git a/src/parts/ball.cpp b/src/parts/ball.cpp
+index 47895b0..03f6d80 100644
+--- a/src/parts/ball.cpp
++++ b/src/parts/ball.cpp
+@@ -232,8 +232,14 @@ void Ball::ResolveImages()
+    else
+       m_pinballEnv = m_ptable->GetImage(m_d.m_szImage) ? m_ptable->GetImage(m_d.m_szImage) : nullptr;
+ 
++   if (m_d.m_useTableRenderSettings)
++      m_d.m_decalMode = m_ptable->m_BallDecalMode;
+    if (m_d.m_useTableRenderSettings && m_renderer->m_overwriteBallImages && m_renderer->m_decalImage)
++   {
++      // VPX Plus: a player's own decal is a picture on the ball (rolls with it), drawn over the ball, not scratches
+       m_pinballDecal = m_renderer->m_decalImage.get();
++      m_d.m_decalMode = true;
++   }
+    else if (m_d.m_imageDecal.empty())
+       m_pinballDecal = nullptr;
+    else
+diff --git a/src/physics/cabinet/GamepadNudge.cpp b/src/physics/cabinet/GamepadNudge.cpp
+index a6d5374..90fc139 100644
+--- a/src/physics/cabinet/GamepadNudge.cpp
++++ b/src/physics/cabinet/GamepadNudge.cpp
+@@ -107,14 +107,36 @@ bool GamepadNudge::IsActive() const { return m_deactivationDelay > 0; }
+ 
+ void GamepadNudge::StepOneMillisecond()
+ {
+-   // Convert stick position to acceleration
+-   const float xSensor = m_xSensor.GetValue() * (m_nudgeStrengthScale * FullDeflectionAcceleration);
+-   const float ySensor = m_ySensor.GetValue() * (m_nudgeStrengthScale * FullDeflectionAcceleration);
+-
+-   m_nudgeIntentHandler.StepOneMillisecond({ xSensor, ySensor });
+-   if (m_nudgeIntentHandler.IsImpulseInProgress())
++   // VPX Plus: one flick of the stick = one nudge. Pushing the stick out past 55% from near the centre gives a single
++   // short bump in that direction (strength from how far it went); holding it adds nothing, and it rearms once the
++   // stick is back near the centre. Flicking back and forth fast gives one bump per flick: the table shakes.
++   const float sx = m_xSensor.GetValue(), sy = m_ySensor.GetValue();
++   const float mag = sqrtf(sx * sx + sy * sy);
++   if (m_flickArmed && mag > 0.55f)
++   {
++      m_flickArmed = false;
++      m_flickElapsed = 0;
++      m_flickPeak = 0.f;
++   }
++   else if (!m_flickArmed && mag < 0.25f)
++      m_flickArmed = true;
++   if (m_flickElapsed < FlickSampleMs && mag > m_flickPeak)
+    {
+-      m_cabinetModel.StepOneMillisecond(m_cabinetModel.GetMass() * m_nudgeIntentHandler.GetImpulseAcceleration());
++      // follow the stick for a few ms to catch the real top of the flick
++      m_flickPeak = mag;
++      m_flickDir = Vertex2D(sx / max(mag, 1e-3f), min(sy, 0.f) / max(mag, 1e-3f)); // a front nudge pushes, never pulls
++   }
++   if (m_flickElapsed < FlickSampleMs + FlickLengthMs)
++   {
++      Vertex2D acc(0.f, 0.f);
++      if (m_flickElapsed >= FlickSampleMs)
++      {
++         const float t = static_cast<float>(m_flickElapsed - FlickSampleMs) / static_cast<float>(FlickLengthMs);
++         const float strength = min(m_flickPeak, 1.f) * m_nudgeStrengthScale * FullDeflectionAcceleration;
++         acc = m_flickDir * (strength * 0.5f * (1.0f - cosf((float)(2. * M_PI) * t)));
++      }
++      m_flickElapsed++;
++      m_cabinetModel.StepOneMillisecond(m_cabinetModel.GetMass() * acc);
+       m_deactivationDelay = 10000;
+    }
+    else
+diff --git a/src/physics/cabinet/GamepadNudge.h b/src/physics/cabinet/GamepadNudge.h
+index 6e363f4..e54d4a9 100644
+--- a/src/physics/cabinet/GamepadNudge.h
++++ b/src/physics/cabinet/GamepadNudge.h
+@@ -56,6 +56,14 @@ private:
+    float m_nudgeStrengthScale = 1.f;
+ 
+    int m_deactivationDelay = 0;
++
++   // VPX Plus flick nudge (see StepOneMillisecond)
++   static constexpr int FlickSampleMs = 12;
++   static constexpr int FlickLengthMs = 25;
++   bool m_flickArmed = true;
++   int m_flickElapsed = FlickSampleMs + FlickLengthMs;
++   float m_flickPeak = 0.f;
++   Vertex2D m_flickDir { 0.f, 0.f };
+ };
+ 
+ }

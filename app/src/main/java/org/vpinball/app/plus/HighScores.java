@@ -197,6 +197,10 @@ public final class HighScores {
         private long lastScoreSum = -1;
         public volatile Game last;
         public Runnable onGameEnded;
+        /** Whose turn it is (1..), or 0 when unknown or no game is running. Read from the machine's memory. */
+        public volatile int currentPlayer;
+        /** Whether the machine can tell whose turn it is. */
+        public boolean playerKnown() { return gs != null && gs.optJSONObject("cp") != null; }
         // DMD pictures, about 5 a second, the last 75 seconds (so the end of a game and what follows can be picked)
         private final int[][] ring = new int[375][];
         private final long[] ringAt = new long[375];
@@ -270,6 +274,16 @@ public final class HighScores {
             Long over = cpu.number(gs.optJSONObject("go"));
             if (over == null) return;
             boolean isOver = over != 0;
+            int cpNow = 0;
+            JSONObject cpm = gs.optJSONObject("cp");
+            if (!isOver && cpm != null) {
+                Long v = cpu.number(cpm);
+                if (v != null) {
+                    long n = v + cpm.optInt("off", 0);
+                    if (n >= 1 && n <= 6) cpNow = (int) n;
+                }
+            }
+            currentPlayer = cpNow;
             if (!isOver) {
                 // remember the scores while playing, so a reset that clears them at game over can't hide them
                 long[] s = scoresNow();
@@ -656,9 +670,25 @@ public final class HighScores {
      * The submit card for the last game: DMD picture (swipe or ◀ ▶ for a nearby one), which player, three initials,
      * the score read from the machine to confirm, and where it goes.
      */
-    public static View submitCard(final Activity a, final Game g, final Runnable done) {
+    public static View submitCard(final Activity a, final Game g, final Runnable done) { return submitCard(a, g, done, -1); }
+
+    /** The players (0-based) whose score in g beats their best saved score on this table (any score when none is saved). */
+    public static List<Integer> newBests(Context c, Game g) {
+        List<Integer> out = new ArrayList<Integer>();
+        long best = 0;
+        for (Posted p : local(c, g.rom)) best = Math.max(best, p.score);
+        for (int i = 0; i < g.scores.length; i++) if (g.scores[i] > 0 && g.scores[i] > best && !g.submitted[i]) out.add(i);
+        return out;
+    }
+
+    /** bestPlayer >= 0: opened for a new personal best of that player (0-based), with a congratulation. */
+    public static View submitCard(final Activity a, final Game g, final Runnable done, final int bestPlayer) {
         final LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
+        if (bestPlayer >= 0) {
+            col.addView(Ui.text(a, "🏆 New personal best!", 22, Ui.ACCENT, true));
+            col.addView(Ui.text(a, (g.scores.length > 1 ? "Player " + (bestPlayer + 1) + ": " : "") + fmt(g.scores[bestPlayer]) + " beats your best score on this table. Save it?", 14, Ui.INK, false), Ui.fullWidth(a, 4));
+        } else
         col.addView(Ui.text(a, "Submit your score", 19, Ui.INK, true));
         col.addView(Ui.text(a, "Check that the score below is the one on the DMD" + (g.endedAt == 0 ? " (game of " + when(g.at) + ")." : "."), 13, Ui.MUTE, false), Ui.fullWidth(a, 2));
 
@@ -701,9 +731,9 @@ public final class HighScores {
         }
 
         // player
-        final int[] player = {0};
+        final int[] player = {bestPlayer >= 0 && bestPlayer < g.scores.length ? bestPlayer : 0};
         final Runnable[] rankUpdate = new Runnable[1];
-        for (int i = 0; i < g.scores.length; i++) if (!g.submitted[i]) { player[0] = i; break; }
+        if (bestPlayer < 0) for (int i = 0; i < g.scores.length; i++) if (!g.submitted[i]) { player[0] = i; break; }
         final TextView scoreText = Ui.text(a, "", 26, Ui.INK, true);
         scoreText.setGravity(Gravity.CENTER);
         final LinearLayout players = new LinearLayout(a);
@@ -970,6 +1000,11 @@ public final class HighScores {
         col.setPadding(p, p, p, p);
         col.addView(Ui.title(a, "Scores"));
         col.addView(Ui.text(a, "Your best score on each table. Tap a table for its full board" + (worldReady(a) ? ", including the world board." : "."), 13, Ui.MUTE, false), Ui.fullWidth(a, 4));
+        // Google account: see whether it's connected, or connect it now
+        LinearLayout acct = Ui.card(a);
+        acct.setPadding(Ui.px(a, 14), Ui.px(a, 4), Ui.px(a, 14), Ui.px(a, 8));
+        acct.addView(ScoreBackup.settingsRow(a, 5));
+        col.addView(acct, Ui.fullWidth(a, 10));
         JSONObject games = localGames(a);
         List<Posted> best = new ArrayList<Posted>();
         java.util.Iterator<String> it = games.keys();

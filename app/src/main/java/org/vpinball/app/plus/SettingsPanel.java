@@ -1,6 +1,7 @@
 package org.vpinball.app.plus;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -57,10 +58,9 @@ public final class SettingsPanel {
 
         col.addView(header(a, "ROM management"));
         col.addView(RomUi.settings(a, new Runnable() { public void run() { if (a instanceof HomeActivity) ((HomeActivity) a).show(4); } }));
-        col.addView(header(a, "Sharing"));
+        col.addView(header(a, "Scores and play counts"));
         LinearLayout share = card(a);
-        share.addView(toggleRow(a, "Count my plays (anonymous)", "Adds one to a table's count when you play it, for \"Most played\" in Find. Only the table's name is sent.",
-                PlayCounts.enabled(a), new ToggleListener() { public void set(boolean on) { PlayCounts.setEnabled(a, on); } }));
+        share.addView(text(a, "Each time a table is played, one is added to its count for \"Most played\" in Find. Only the table's name is sent: nothing about you or your device.", 13, MUTE, false), fullWidth(a, 8));
         share.addView(ScoreBackup.settingsRow(a));
         col.addView(share);
         final int hiddenN = Vpx.hiddenNames(a).size();
@@ -118,10 +118,13 @@ public final class SettingsPanel {
         box.addView(text(a, "Screen orientation in game", 16, INK, false));
         box.addView(text(a, "Auto lets foldables and tablets use the whole screen.", 13, MUTE, false));
         Ui.Flow f = new Ui.Flow(a);
-        final String[] n = {"Auto", "Follow the table", "Portrait", "Landscape"};
-        int cur = Vpx.prefs(a).getInt("orient", 0);
+        // values kept as before (1 = the old "follow the table", now shown as Auto)
+        final String[] n = {"Auto", "Portrait", "Landscape"};
+        final int[] val = {0, 2, 3};
+        int saved = Vpx.prefs(a).getInt("orient", 0);
+        int cur = saved == 2 ? 1 : saved == 3 ? 2 : 0;
         for (int i = 0; i < n.length; i++) {
-            final int k = i;
+            final int k = val[i];
             f.addView(chip(a, n[i], cur == i, new Runnable() { public void run() {
                 Vpx.prefs(a).edit().putInt("orient", k).apply();
                 if (a instanceof HomeActivity) ((HomeActivity) a).show(4);
@@ -155,12 +158,37 @@ public final class SettingsPanel {
         Engine.setInt("Player", "MaxTexDimension", (int) v[7]);
     }
 
+    /**
+     * Picks the graphics for this device on first start: Battery saver on modest devices; Balanced elsewhere, with
+     * the render size matched to the screen (very sharp screens render near 1080p and are scaled up, which looks the
+     * same on a phone and keeps 60 frames a second). Everything can still be raised or lowered by hand.
+     */
+    static String applyForDevice(Context c) {
+        android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+        android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+        if (am != null) am.getMemoryInfo(mi);
+        double gb = mi.totalMem / 1073741824.0;
+        int cores = Runtime.getRuntime().availableProcessors();
+        android.util.DisplayMetrics dm = c.getResources().getDisplayMetrics();
+        double px = (double) dm.widthPixels * dm.heightPixels;
+        boolean low = gb < 3.6 || cores < 6 || android.os.Build.VERSION.SDK_INT < 29 || (am != null && am.isLowRamDevice());
+        boolean high = gb >= 7.5 && android.os.Build.VERSION.SDK_INT >= 31;
+        if (low) { applyGfx(0); return "Battery saver"; }
+        applyGfx(1);
+        float aa = high ? 1f : (float) Math.max(0.7, Math.min(1.0, Math.sqrt(2.4e6 / Math.max(1, px))));
+        if (high && px > 3.2e6) aa = (float) Math.max(0.85, Math.sqrt(3.2e6 / px));
+        aa = Math.round(aa * 20) / 20f;
+        Engine.setFloat("Player", "AAFactor", aa);
+        return "Balanced (" + Math.round(aa * 100) + "% render size)";
+    }
+
     /** Which preset the engine's settings match, or -1 (changed by hand). */
     static int currentGfx() {
         if (!Engine.isReady()) return -1;
         for (int i = 0; i < 3; i++) {
             float[] v = GFX_VALUES[i];
-            if (Math.abs(Engine.getFloat("Player", "AAFactor", 1) - v[0]) < 0.01f && Engine.getInt("Player", "FXAA", 7) == (int) v[2]
+            // Balanced keeps its render size matched to the screen
+            if ((i == 1 || Math.abs(Engine.getFloat("Player", "AAFactor", 1) - v[0]) < 0.01f) && Engine.getInt("Player", "FXAA", 7) == (int) v[2]
                     && Engine.getInt("Player", "PFReflection", 5) == (int) v[3] && Math.abs(Engine.getFloat("Player", "MaxFramerate", -1) - v[6]) < 0.01f)
                 return i;
         }
@@ -184,6 +212,11 @@ public final class SettingsPanel {
             } }));
         }
         if (current < 0) f.addView(chip(a, "Custom", true, null));
+        f.addView(chip(a, "Pick for this device", false, new Runnable() { public void run() {
+            if (!Engine.isReady()) return;
+            toast(a, applyForDevice(a) + " set");
+            if (a instanceof HomeActivity) ((HomeActivity) a).show(4);
+        } }));
         box.addView(f, fullWidth(a, 8));
         box.addView(text(a, current >= 0 ? "On now: " + GFX_NAMES[current] + ". " + GFX_ABOUT[current]
                 : "On now: Custom (graphics settings changed by hand below). Pick a preset to start from one.", 13, MUTE, false), fullWidth(a, 6));

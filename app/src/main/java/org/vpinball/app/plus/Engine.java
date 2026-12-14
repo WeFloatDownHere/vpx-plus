@@ -104,10 +104,12 @@ public final class Engine {
             jni.VPinballSaveValueBool("Standalone", "PlusCheat1", true);
         }
         if (!jni.VPinballLoadValueBool("Standalone", "PlusGfxPreset", false)) {
-            // start on the Balanced graphics preset, so Quick setup always shows what is on
-            SettingsPanel.applyGfx(1);
+            // start on the graphics that suit this device (Battery saver or Balanced, sized to the screen)
+            if (app != null) SettingsPanel.applyForDevice(app); else SettingsPanel.applyGfx(1);
             jni.VPinballSaveValueBool("Standalone", "PlusGfxPreset", true);
         }
+        // the ball's look (image rolls, decal stays in view), with the current meaning of each picture
+        if (app != null && (Vpx.prefs(app).getString("ballPick", "").length() > 0 || Vpx.prefs(app).getString("ballDecalPick", "").length() > 0)) BallLook.syncEngine(app);
         if (jni.VPinballLoadValueBool("Standalone", "PlusDefaults", false)) return;
         // Vulkan draws flippers, saucers and the ball correctly where OpenGL ES drops parts on many phones
         jni.VPinballSaveValueString("Player", "GfxBackend", "Vulkan");

@@ -110,6 +110,13 @@ public final class GameOverlay {
         ui.postDelayed(new Runnable() { public void run() { if (!revealed) afterGuides(); } }, 3000);
         applySavedLight();
         ui.postDelayed(romFailCheck, 12000);
+        ui.postDelayed(new Runnable() { public void run() { setupTip(); } }, 6000);
+        ui.post(rumbleFollow);
+        // this version adds Square / X = Extra ball / Buy-in to the controller layout: put the layout in place once
+        if (!prefs.getBoolean("padLayoutV8", false) && hasPad()) {
+            try { org.vpinball.app.jni.VPlusJNI.SetControllerLayout(prefs.getBoolean("padTriggerFlippers", false), true); } catch (Throwable ignored) {}
+            prefs.edit().putBoolean("padLayoutV8", true).apply();
+        }
         float[] sv0 = new float[13];
         try { if (org.vpinball.app.jni.VPlusJNI.GetView(sv0)) startView = sv0; } catch (Throwable ignored) {}
         float[] saved = savedView();
@@ -176,7 +183,20 @@ public final class GameOverlay {
         scores = new HighScores.Watch(a);
         scores.setTitle(Meta.info(a, table).name);
         scores.onGameEnded = new Runnable() { public void run() {
-            if (sheet == null && serviceBar == null) toast("Game over. Menu ▸ Submit score to post it.");
+            final HighScores.Game g = scores.last;
+            if (g == null) return;
+            final List<Integer> best = HighScores.newBests(act, g);
+            if (best.isEmpty()) {
+                if (sheet == null && serviceBar == null) toast("Game over. Menu ▸ Submit score to post it.");
+                return;
+            }
+            // a new personal best: congratulate and offer to save it, once the final score is on the display
+            ui.postDelayed(new Runnable() { public void run() {
+                if (scores.last != g || !g.open()) return;
+                if (sheet != null || serviceBar != null) { toast("New personal best! Menu ▸ Submit score to save it."); return; }
+                scores.snapshot(g);
+                showSubmit(g, best.get(0));
+            } }, 3500);
         } };
         hidden = prefs.contains("ovHidden:" + table) ? prefs.getBoolean("ovHidden:" + table, false) : prefs.getBoolean("ovHiddenAll", false);
         locked = prefs.getBoolean("dmdLocked", false);
@@ -198,7 +218,7 @@ public final class GameOverlay {
                     prefs.edit().putBoolean("padSeen:" + name, true).apply();
                     if (tableReady) org.vpinball.app.jni.VPlusJNI.SetControllerLayout(prefs.getBoolean("padTriggerFlippers", false), true);
                 }
-                padConnected(name);
+                padConnected(name, d);
             } }, 1200);
         }
         public void onInputDeviceRemoved(int id) {
@@ -265,10 +285,12 @@ public final class GameOverlay {
         } }, "SystemScan").start();
     }
 
-    private void showSubmit(HighScores.Game g) {
+    private void showSubmit(HighScores.Game g) { showSubmit(g, -1); }
+
+    private void showSubmit(HighScores.Game g, int bestPlayer) {
         final Ui.MaxHeight card = card();
         ScrollView sv = new ScrollView(act);
-        sv.addView(HighScores.submitCard(act, g, new Runnable() { public void run() { closeSheet(); } }));
+        sv.addView(HighScores.submitCard(act, g, new Runnable() { public void run() { closeSheet(); } }, bestPlayer));
         card.addView(sv);
         menuCard = null;
         menuBodyHolder = null;
@@ -379,7 +401,7 @@ public final class GameOverlay {
         frameW = w; frameH = h;
         dmd.setFrame(w, h, argb);
         scores.frame(w, h, argb);
-        if (firstBoot && !setupLoopDone) watchSetupLoop(argb);
+
         if (!gotFrame || newSize) {
             final boolean first = !gotFrame;
             gotFrame = true;
@@ -402,8 +424,8 @@ public final class GameOverlay {
     private final Runnable revealCheck = new Runnable() {
         public void run() {
             if (hidden) return;
-            // a ROM table shows its DMD (dark until the machine draws on it) as soon as the table is up
-            if (!gotFrame && rom.length() == 0) return;
+            // hidden until the table actually sends a picture: tables without a DMD (segment displays, reels) never show it
+            if (!gotFrame) return;
             boolean engineBusy;
             try { engineBusy = org.vpinball.app.jni.VPlusJNI.EngineUiOpen(); } catch (Throwable t) { engineBusy = false; }
             if (!tableReady || holdForSetup || engineBusy) { ui.postDelayed(this, 250); return; }
@@ -796,21 +818,47 @@ public final class GameOverlay {
     private LinearLayout menuTabs;
     private int chipScrollX;
 
-    /** Re-renders the current tab after a change, keeping the scroll position and the controller selection. */
+    /**
+     * Re-renders the current tab after a change without moving: the new rows replace the old ones inside the same
+     * scrolling list (same height, so the list stays exactly where it was), and the controller selection is kept.
+     */
     private void refreshTab() {
-        if (sheet == null || menuCard == null) { openMenu(menuTab); return; }
-        final int sy = menuScroll != null ? menuScroll.getScrollY() : 0;
+        if (sheet == null || menuCard == null || menuScroll == null || menuScroll.getChildCount() == 0) { openMenu(menuTab); return; }
         final int selIdx = Pad.selectedIndex(menuBodyHolder);
-        keepPlace = true;
-        fillMenuBody();
-        fitMenu();
-        keepPlace = false;
         final ScrollView sv = menuScroll;
-        // put the scroll back once the new content has been laid out (before that it would clamp to the top)
+        final int sy = sv.getScrollY();
+        final LinearLayout oldBody = (LinearLayout) sv.getChildAt(0);
+        View oldPinned = pinned;
+        stopPreview();
+        pinned = null;
+        LinearLayout body = new LinearLayout(act);
+        body.setOrientation(LinearLayout.VERTICAL);
+        switch (menuTab) {
+            case TAB_DMD: buildDmdTab(body); break;
+            case TAB_TABLE: buildViewTab(body); break;
+            case TAB_FEEL: buildFeelTab(body); break;
+            case TAB_ALL: if ("controls".equals(settingsPage)) buildControlsPage(body); else buildSettingsTab(body); break;
+            default: buildGameTab(body);
+        }
+        // the pinned preview: swap it in place too
+        if (pinned != null && oldPinned != null && oldPinned.getParent() instanceof ViewGroup) {
+            ViewGroup st = (ViewGroup) oldPinned.getParent();
+            int at = st.indexOfChild(oldPinned);
+            ViewGroup.LayoutParams lp = oldPinned.getLayoutParams();
+            st.removeViewAt(at);
+            st.addView(pinned, at, lp);
+        }
+        java.util.List<View> kids = new java.util.ArrayList<View>();
+        for (int i = 0; i < body.getChildCount(); i++) kids.add(body.getChildAt(i));
+        body.removeAllViews();
+        oldBody.removeAllViews();
+        for (View k : kids) oldBody.addView(k);
+        sv.scrollTo(0, sy);
+        if (menuCard != null) Pad.prepare(menuCard);
         sv.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
             int tries;
             public boolean onPreDraw() {
-                sv.scrollTo(0, sy);
+                if (sv.getScrollY() != sy) sv.scrollTo(0, sy);
                 if (sv.getScrollY() == sy || ++tries > 5) {
                     sv.getViewTreeObserver().removeOnPreDrawListener(this);
                     if (selIdx >= 0) Pad.selectIndex(menuBodyHolder, selIdx);
@@ -1604,13 +1652,17 @@ public final class GameOverlay {
     /** A menu or panel the controller moves around in is on screen. */
     public boolean menuOpen() { return sheet != null || serviceBar != null || touchCard != null; }
 
-    void showControllerCard(final String name, final boolean firstTime) {
+    void showControllerCard(final String name, final boolean firstTime) { showControllerCard(name, firstTime, 0); }
+
+    /** player > 0: the map of that player's controller (several controllers connected). */
+    void showControllerCard(final String name, final boolean firstTime, final int player) {
         InputDevice dev = Pad.connected();
         final int kind = dev != null ? Pad.kindOf(dev) : Pad.kindOfName(padName());
         final boolean trig = prefs.getBoolean("padTriggerFlippers", false);
         final Ui.MaxHeight c = card();
         c.setTag("controller");
-        c.addView(Ui.text(act, firstTime ? "Controller ready" : "Controller buttons", 20, Ui.INK, true));
+        c.addView(Ui.text(act, player > 0 ? "Player " + player + "'s controller" : firstTime ? "Controller ready" : "Controller buttons", 20, Ui.INK, true));
+        if (player > 0) c.addView(Ui.text(act, "With several controllers, each one plays its own turn: controller " + player + " plays player " + player + ". Anyone can open the menu.", 13, Ui.MUTE, false));
         String shown = dev != null ? dev.getName() : padName() != null ? padName() : name;
         String ok = kind == Pad.PLAYSTATION ? "✕" : "A", no = kind == Pad.PLAYSTATION ? "○" : "B";
         c.addView(Ui.text(act, shown + (firstTime ? " is set up for pinball. Touch controls are hidden while it's connected. " : ". ")
@@ -1663,8 +1715,9 @@ public final class GameOverlay {
         sheet.setClickable(true);
         sheet.addView(t, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         TextView ok = bigButton("Got it", true, done);
-        FrameLayout.LayoutParams olp = new FrameLayout.LayoutParams(px(180), px(52), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        olp.bottomMargin = px(40);
+        // near the middle of the screen, where it's seen right away
+        FrameLayout.LayoutParams olp = new FrameLayout.LayoutParams(px(200), px(56), Gravity.CENTER);
+        olp.topMargin = px(90);
         sheet.addView(ok, olp);
         layer.addView(sheet, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         Pad.prepare(ok); // the game keeps running underneath
@@ -1766,9 +1819,19 @@ public final class GameOverlay {
             // the same controller as last time: no prompt; a different one: its map, once per app session
             boolean same = name != null && name.equals(prefs.getString("lastPad", null));
             if (name != null) prefs.edit().putString("lastPad", name).apply();
-            if (sheet == null && !same && !mapShownThisRun.contains(String.valueOf(name))) {
+            java.util.List<InputDevice> pads = Pad.all();
+            boolean firstShownBefore = !pads.isEmpty() && padsShown.contains(padKey(pads.get(0)));
+            for (InputDevice d : pads) if (d == pads.get(0)) padsShown.add(padKey(d));
+            if (sheet == null && !same && !firstShownBefore && !mapShownThisRun.contains(String.valueOf(name))) {
                 mapShownThisRun.add(String.valueOf(name));
                 showControllerCard(name, !prefs.getBoolean("padMapSeen", false));
+            } else if (sheet == null) {
+                // more controllers than one: the next player's controller map, once
+                for (int i = 1; i < pads.size(); i++) if (!padsShown.contains(padKey(pads.get(i)))) {
+                    padsShown.add(padKey(pads.get(i)));
+                    showControllerCard(pads.get(i).getName(), true, i + 1);
+                    break;
+                }
             }
         } else {
             if (prefs.getBoolean("padUsedBefore", false)) noPadNote();
@@ -1796,33 +1859,103 @@ public final class GameOverlay {
         ui.postDelayed(gone, 9000);
     }
 
-    private void padConnected(String name) {
+    /**
+     * Several controllers: only the controller of the player whose turn it is plays (controller 1 = player 1, …).
+     * Menus work from any of them. When the machine can't tell whose turn it is, or between games, all of them play.
+     */
+    public boolean allowPadInput(InputDevice d) {
+        if (menuOpen() || d == null) return true;
+        java.util.List<InputDevice> pads = Pad.all();
+        if (pads.size() < 2) return true;
+        int cp = scores.currentPlayer;
+        if (cp <= 0 || cp > pads.size()) return true;
+        return Pad.indexOf(d) == cp - 1;
+    }
+
+    private int rumblePadSent = -2;
+    private final Runnable rumbleFollow = new Runnable() { public void run() {
+        int cp = scores.currentPlayer, n = Pad.all().size();
+        int want = n >= 2 && cp > 0 && cp <= n ? cp - 1 : -1;
+        if (want != rumblePadSent) {
+            rumblePadSent = want;
+            try { org.vpinball.app.jni.VPlusJNI.SetRumblePad(want); } catch (Throwable ignored) {}
+        }
+        ui.postDelayed(this, 500);
+    } };
+
+    /** Controllers (by their device descriptor) whose button map was shown since the app started. */
+    private static final java.util.HashSet<String> padsShown = new java.util.HashSet<String>();
+
+    static String padKey(InputDevice d) { return d == null ? "" : d.getDescriptor() != null ? d.getDescriptor() : d.getName(); }
+
+    private void padConnected(String name, InputDevice d) {
         if (!tableReady || !guidesDone || capturing) return;
         try { org.vpinball.app.jni.VPlusJNI.SetTouchOverlay(false); } catch (Throwable ignored) {}
-        if (sheet != null) closeSheetKeepPause();
         if (touchCard != null) { layer.removeView(touchCard); touchCard = null; }
-        // a controller connected or reconnected during play: show its map
-        mapShownThisRun.add(String.valueOf(name));
         prefs.edit().putString("lastPad", name).putBoolean("padUsedBefore", true).apply();
-        showControllerCard(name, true);
+        boolean wasLost = sheet != null && "padlost".equals(sheet.getTag());
+        if (wasLost) {
+            // the controller is back: the "disconnected" box closes, the game stays paused until a button is pressed
+            closeSheetKeepPause();
+            waitForPadResume();
+            padsShown.add(padKey(d));
+            return;
+        }
+        // a controller that hasn't been shown yet (a new player's, for example): its button map, once
+        if (padsShown.contains(padKey(d))) return;
+        padsShown.add(padKey(d));
+        if (sheet != null) closeSheetKeepPause();
+        int idx = Pad.indexOf(d);
+        showControllerCard(name, true, idx >= 0 && Pad.all().size() > 1 ? idx + 1 : 0);
+    }
+
+    /** After a controller came back: paused until any of its buttons is pressed. */
+    private View resumeNote;
+
+    private void waitForPadResume() {
+        pauseGame(true);
+        final LinearLayout n = new LinearLayout(act);
+        n.setGravity(Gravity.CENTER);
+        n.setPadding(px(18), px(12), px(18), px(12));
+        n.setBackground(Ui.round(Ui.withAlpha(Ui.SURFACE, 94), Ui.EDGE, px(14), px(1)));
+        n.addView(Ui.text(act, "Controller connected. Paused: press any button to play.", 15, Ui.INK, true));
+        resumeNote = n;
+        layer.addView(n, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+    }
+
+    private boolean resumeFromNote() {
+        if (resumeNote == null) return false;
+        layer.removeView(resumeNote);
+        resumeNote = null;
+        if (sheet == null) pauseGame(false);
+        return true;
     }
 
     private void padLost() {
         if (!tableReady || Pad.connected() != null) return;
+        if (sheet != null && "padlost".equals(sheet.getTag())) return;
         final Ui.MaxHeight c = card();
         c.setTag("padlost");
         c.addView(Ui.text(act, "Controller disconnected", 20, Ui.INK, true));
-        final TextView msg = Ui.text(act, "The game is paused. Play on with touch controls, or reconnect the controller (the game waits).", 14, Ui.MUTE, false);
+        final TextView msg = Ui.text(act, "The game is paused until the controller is back. Or play on with touch controls.", 14, Ui.MUTE, false);
         c.addView(msg, Ui.fullWidth(act, 6));
-        LinearLayout row = new LinearLayout(act);
+        final LinearLayout row = new LinearLayout(act);
         row.addView(bigButton("Use touch controls", true, new Runnable() { public void run() {
-            try { org.vpinball.app.jni.VPlusJNI.SetTouchOverlay(true); } catch (Throwable ignored) {}
-            closeSheet();
-        } }), weight());
-        row.addView(gap());
-        row.addView(bigButton("Wait for it", false, new Runnable() { public void run() {
-            msg.setText("Waiting for the controller… The game stays paused. Turn it back on or plug it in.");
-        } }), weight());
+            // then: show the touch buttons on screen, or play with them hidden?
+            msg.setText("Show the touch buttons on screen? (They work either way.)");
+            row.removeAllViews();
+            row.addView(bigButton("Show them", true, new Runnable() { public void run() {
+                prefs.edit().putBoolean("touchChoiceMade", true).apply();
+                try { org.vpinball.app.jni.VPlusJNI.SetTouchOverlay(true); } catch (Throwable ignored) {}
+                closeSheet();
+            } }), weight());
+            row.addView(gap());
+            row.addView(bigButton("Hide them", false, new Runnable() { public void run() {
+                prefs.edit().putBoolean("touchChoiceMade", true).apply();
+                try { org.vpinball.app.jni.VPlusJNI.SetTouchOverlay(false); } catch (Throwable ignored) {}
+                closeSheet();
+            } }), weight());
+        } }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(52)));
         c.addView(row, Ui.fullWidth(act, 12));
         if (sheet != null) closeSheetKeepPause();
         menuCard = null;
@@ -1894,7 +2027,7 @@ public final class GameOverlay {
                 else o.openMenu(arg != null && arg.contains("pov") ? TAB_TABLE : TAB_GAME);
             } else if ("controller".equals(what)) {
                 // the engine found a controller: the map is shown after the first-start guides (or at once later)
-                if (o.guidesDone && o.sheet == null && o.controllerDiagram == null && !mapShownThisRun.contains(String.valueOf(arg))
+                if (o.guidesDone && o.sheet == null && o.controllerDiagram == null && !mapShownThisRun.contains(String.valueOf(arg)) && padsShown.isEmpty()
                         && !String.valueOf(arg).equals(o.prefs.getString("lastPad", null))) {
                     mapShownThisRun.add(String.valueOf(arg));
                     o.showControllerCard(arg, true);
@@ -1909,6 +2042,7 @@ public final class GameOverlay {
     public boolean onPadKey(KeyEvent e) {
         int k = e.getKeyCode();
         if (capturing) return false; // the engine is listening for a button
+        if (resumeNote != null) { if (e.getAction() == KeyEvent.ACTION_UP) resumeFromNote(); return true; }
         if (controllerDiagram != null) {
             // the button map lights up whatever is pressed. Holding ✕ (A) about a second = OK, holding ○ (B) = change
             // buttons, with a bar filling on that button; a quick tap only lights up. OPTIONS still closes.
@@ -1961,7 +2095,26 @@ public final class GameOverlay {
     // ================================================================== first start of a game
     private boolean firstBoot;
     /** Set when this ROM has never run here (no saved machine memory): the machine may need one reset to finish its factory setup. */
+    /** The first-start setup couldn't finish for this machine: once the table plays, a short tip on getting it going. */
     public void setFirstBoot(boolean b) { firstBoot = b; }
+
+    private void setupTip() {
+        if (!firstBoot || setupLoopDone) return;
+        setupLoopDone = true;
+        final LinearLayout n = new LinearLayout(act);
+        n.setGravity(Gravity.CENTER_VERTICAL);
+        n.setPadding(px(14), px(8), px(8), px(8));
+        n.setBackground(Ui.round(Ui.withAlpha(Ui.SURFACE, 94), Ui.EDGE, px(14), px(1)));
+        n.addView(Ui.text(act, "If the display is stuck on a message, Menu ▸ Game ▸ More ▸ Service menu ▸ Exit fixes it.", 14, Ui.INK, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        final Runnable gone = new Runnable() { public void run() { if (n.getParent() != null) layer.removeView(n); } };
+        TextView ok = smallButton("OK", true, gone);
+        ok.setPadding(px(16), 0, px(16), 0);
+        n.addView(ok, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(40)));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.min(Math.max(px(300), layer.getWidth() - px(24)), px(520)), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = px(28);
+        layer.addView(n, lp);
+        ui.postDelayed(gone, 15000);
+    }
 
     // A brand-new machine may sit on "factory settings restored / bookkeeping totals cleared", flipping between those
     // two pictures until Cancel is pressed. Only on a machine's first start, the DMD is watched for a few seconds: if
@@ -2120,8 +2273,13 @@ public final class GameOverlay {
         doorButton = null;
         final int n = svcDepth;
         svcDepth = 0;
+        // leave the operator menus at once, wherever they are: shut the door and restart the machine, which keeps the
+        // settings it has saved and boots straight back into attract mode (a few seconds)
+        setDoor(false);
+        boolean reset = false;
+        try { reset = org.vpinball.app.jni.VPlusJNI.ResetMachine(); } catch (Throwable ignored) {}
+        if (reset) { toast("Back to the game: the machine restarts with your settings."); return; }
         for (int i = 0; i < n; i++) ui.postDelayed(new Runnable() { public void run() { tap(SVC_CANCEL); } }, 150 + i * 350);
-        ui.postDelayed(new Runnable() { public void run() { if (serviceBar == null) setDoor(false); } }, 150 + n * 350 + 200);
     }
 
     // ------------------------------------------------------------------ machine volume
@@ -2203,7 +2361,7 @@ public final class GameOverlay {
     private float[] light;
 
     private void buildLighting(LinearLayout b) {
-        final float[] v = new float[8];
+        final float[] v = new float[9];
         try { if (!org.vpinball.app.jni.VPlusJNI.GetLight(v)) return; } catch (Throwable t) { return; }
         light = v;
         section(b, "Lighting");
@@ -2246,8 +2404,10 @@ public final class GameOverlay {
         }
 
         section(b, "Nudge");
-        b.addView(liveRow("Nudge strength", Math.round(v[7] * 100), 0, 200, "%", new DmdPanel.IntPick() { public void pick(int x) { setLight(7, x / 100f); } }, null));
-        b.addView(Ui.text(act, "How hard a nudge pushes the table, from the screen, keys or the controller's stick: low barely moves the ball, high can tilt it.", 12, Ui.FAINT, false));
+        b.addView(liveRow("Touch nudge strength", Math.round(v[7] * 100), 0, 200, "%", new DmdPanel.IntPick() { public void pick(int x) { setLight(7, x / 100f); } }, null));
+        b.addView(Ui.text(act, "Tapping the nudge areas of the screen (and the nudge keys).", 12, Ui.FAINT, false));
+        b.addView(liveRow("Controller nudge strength", Math.round(v[8] * 100), 0, 300, "%", new DmdPanel.IntPick() { public void pick(int x) { setLight(8, x / 100f); } }, null));
+        b.addView(Ui.text(act, "Each flick of the left stick is one bump in that direction; flick back and forth to shake the table. Low barely moves the ball, high can tilt it.", 12, Ui.FAINT, false));
     }
 
     private final Runnable endLight = new Runnable() { public void run() {
@@ -2258,21 +2418,32 @@ public final class GameOverlay {
     private void setLight(int what, float value) {
         try { org.vpinball.app.jni.VPlusJNI.SetLight(what, value); } catch (Throwable ignored) {}
         if (light != null) light[what] = value;
-        String[] saved = prefs.getString("light:" + table, ",,,,,,,").split(",", -1);
-        String[] out = new String[8];
-        for (int i = 0; i < 8; i++) out[i] = i < saved.length ? saved[i] : "";
+        String[] saved = prefs.getString("light:" + table, ",,,,,,,,").split(",", -1);
+        String[] out = new String[9];
+        for (int i = 0; i < 9; i++) out[i] = i < saved.length ? saved[i] : "";
         out[what] = String.valueOf(value);
-        prefs.edit().putString("light:" + table, android.text.TextUtils.join(",", out)).apply();
+        SharedPreferences.Editor ed = prefs.edit().putString("light:" + table, android.text.TextUtils.join(",", out));
+        if (what == 7) ed.putBoolean("nudgeSplit:" + table, true);
+        ed.apply();
     }
 
     /** Puts back this table's saved lighting and nudge at start. */
     private void applySavedLight() {
+        // controller nudge: its own default (stronger than touch, one bump per flick) until the player sets one
+        try { org.vpinball.app.jni.VPlusJNI.SetLight(8, prefs.getFloat("stickNudgeDefault", 1.5f)); } catch (Throwable ignored) {}
+        if (!prefs.getBoolean("nudgeSplit:" + table, false)) {
+            try { org.vpinball.app.jni.VPlusJNI.SetLight(7, 1f); } catch (Throwable ignored) {}
+        }
         String s = prefs.getString("light:" + table, null);
         if (s == null) return;
         String[] a = s.split(",", -1);
+        // a touch strength saved before touch and controller had their own sliders is dropped (it was often raised
+        // for the controller, which made touch far too strong)
+        boolean touchOwn = prefs.getBoolean("nudgeSplit:" + table, false);
         // light level and position before the mode that uses them
-        int[] order = {0, 1, 2, 4, 5, 6, 7, 3};
+        int[] order = {0, 1, 2, 4, 5, 6, 7, 8, 3};
         for (int i : order) {
+            if (i == 7 && !touchOwn) continue;
             if (i >= a.length || a[i].length() == 0) continue;
             try { org.vpinball.app.jni.VPlusJNI.SetLight(i, Float.parseFloat(a[i])); } catch (Throwable ignored) {}
         }

@@ -46,7 +46,7 @@ public final class BallLook {
     public static View card(final Activity a) {
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.addView(Ui.text(a, "Give the ball a pattern or your own picture, and put your own decal on top if you like. Shows the next time a table starts.", 13, Ui.MUTE, false));
+        col.addView(Ui.text(a, "The ball image wraps around the ball and rolls with it. The decal is a picture that stays in view on the ball as it moves. Changes show the next time a table starts.", 13, Ui.MUTE, false));
         col.addView(row(a, false), Ui.fullWidth(a, 8));
         col.addView(row(a, true), Ui.fullWidth(a, 8));
         return col;
@@ -157,15 +157,39 @@ public final class BallLook {
     /** Puts the choices into the engine's settings (also at app start, in case they were reset). */
     public static void syncEngine(Context c) {
         try {
-            File ball = new File(dir(c), "ball.png"), decal = new File(dir(c), "decal.png");
-            if (!ball.isFile()) ball = new File(dir(c), "ball.jpg");
-            if (!decal.isFile()) decal = new File(dir(c), "decal.jpg");
-            boolean any = ball.isFile() || decal.isFile();
+            // what the player calls the ball image wraps around the ball and rolls with it: in the engine that's the
+            // ball decal (drawn as a picture, see the engine patch). The player's decal stays facing the viewer: in the
+            // engine that's the ball's image (sphere mapped). With only a rolling image, a dark shaded ball sits under
+            // it so the picture shows in full colour.
+            File skin = new File(dir(c), "ball.png"), still = new File(dir(c), "decal.png");
+            if (!skin.isFile()) skin = new File(dir(c), "ball.jpg");
+            if (!still.isFile()) still = new File(dir(c), "decal.jpg");
+            boolean any = skin.isFile() || still.isFile();
+            String envPath = "";
+            if (still.isFile()) envPath = still.getPath();
+            else if (skin.isFile()) envPath = darkBall(c).getPath();
             org.vpinball.app.jni.VPinballJNI jni = Engine.jni;
             jni.VPinballSaveValueBool("Player", "OverwriteBallImage", any);
-            jni.VPinballSaveValueString("Player", "BallImage", ball.isFile() ? ball.getPath() : "");
-            jni.VPinballSaveValueString("Player", "DecalImage", decal.isFile() ? decal.getPath() : "");
+            jni.VPinballSaveValueString("Player", "BallImage", envPath);
+            jni.VPinballSaveValueString("Player", "DecalImage", skin.isFile() ? skin.getPath() : "");
         } catch (Throwable ignored) {}
+    }
+
+    /** A plain dark, softly shaded ball (sphere map), under a rolling picture. */
+    static File darkBall(Context c) throws java.io.IOException {
+        File f = new File(dir(c), "under.png");
+        if (f.isFile()) return f;
+        int n = 256;
+        Bitmap b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas cv = new android.graphics.Canvas(b);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new android.graphics.RadialGradient(n * 0.4f, n * 0.35f, n * 0.75f, new int[]{0xFF3A3A3A, 0xFF141414, 0xFF050505},
+                new float[]{0f, 0.6f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawRect(0, 0, n, n, p);
+        OutputStream o = new FileOutputStream(f);
+        b.compress(Bitmap.CompressFormat.PNG, 100, o);
+        o.close();
+        return f;
     }
 
     /** A picture chosen with "Your picture…". */

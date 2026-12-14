@@ -222,7 +222,7 @@ public final class Catalog {
         final Ui.Flow modes = new Ui.Flow(a);
         col.addView(modes, fullWidth(a, 8));
         final Ui.Flow sub = new Ui.Flow(a);
-        sub.setPadding(px(a, 10), px(a, 6), px(a, 4), px(a, 6));
+        sub.setPadding(px(a, 10), px(a, 10), px(a, 10), px(a, 10));
         sub.setBackground(round(SURFACE, EDGE, px(a, 12), px(a, 1)));
         col.addView(sub, fullWidth(a, 6));
         final TextView about = text(a, "", 13, FAINT, false);
@@ -665,7 +665,7 @@ public final class Catalog {
      */
     public static void pickExtra(final Activity a, final String name, final String maker, final int year, final String kind, final String title, final String tableBase, final String rom) {
         Ui.toast(a, "Looking up " + title.toLowerCase(Locale.US) + "s…");
-        Importer.expectFor(tableBase, rom);
+        Importer.expectFor(a, tableBase, rom);
         io.execute(new Runnable() { public void run() {
             Game g = null;
             try { g = match(a, name, maker, year); } catch (Exception ignored) {}

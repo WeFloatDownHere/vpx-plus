@@ -62,6 +62,7 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
             try {
                 java.io.File vpx = Vpx.tableFile(ctx, table);
                 roms = vpx == null ? null : Meta.cachedRoms(ctx, vpx);
+                if (roms == null && vpx != null) roms = Meta.scanRoms(ctx, vpx);
                 boolean any = false;
                 if (roms != null) for (String r : roms) any |= MachineSetup.needed(ctx, r);
                 if (any) {
@@ -71,7 +72,7 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
                     android.util.Log.i("VPXPlus", "machine setup:\n" + log);
                 }
             } catch (Throwable ignored) {}
-            final boolean stillNew = roms != null && !roms.isEmpty() && !Vpx.hasNvram(ctx, roms.get(0));
+            final boolean stillNew = MachineSetup.lastRunFailed || (roms != null && !roms.isEmpty() && Vpx.romZip(ctx, roms.get(0)) != null && !Vpx.hasNvram(ctx, roms.get(0)));
             ui.postDelayed(new Runnable() { public void run() {
                 if (overlay != null) overlay.setFirstBoot(stillNew);
                 if (loadingText != null) loadingText.setText("Loading");
@@ -132,7 +133,7 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
     private final Runnable waitEngine = new Runnable() { public void run() {
         boolean busy;
         try { busy = org.vpinball.app.jni.VPlusJNI.IsLoading(); } catch (Throwable t) { busy = false; }
-        if (busy && android.os.SystemClock.uptimeMillis() - waitStarted < 90000) { getWindow().getDecorView().postDelayed(this, 120); return; }
+        if (busy && android.os.SystemClock.uptimeMillis() - waitStarted < 240000) { getWindow().getDecorView().postDelayed(this, 120); return; }
         tableShown();
     } };
 
@@ -195,10 +196,32 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (overlay != null) {
-            if (Pad.isPadKey(e)) { Pad.remember(e.getDevice()); if (overlay.menuOpen()) Pad.padUsed(this); if (overlay.onPadKey(e)) return true; }
+            if (Pad.isPadKey(e)) {
+                Pad.remember(e.getDevice());
+                if (overlay.menuOpen()) Pad.padUsed(this);
+                if (overlay.onPadKey(e)) return true;
+                // only the controller whose turn it is plays (menus work from any)
+                if (!overlay.allowPadInput(e.getDevice())) return true;
+                // a controller the game hasn't taken in yet: never let its buttons fall through as keys (Circle would
+                // become Back and leave the table)
+                if (fromPad(e) && !padKnownToGame(e.getDeviceId())) return true;
+            }
+            // Back made up by Android from an unused controller button: ignore it
+            if (e.getKeyCode() == KeyEvent.KEYCODE_BACK && fromPad(e)) return true;
             if (overlay.onKey(e)) return true;
         }
         return super.dispatchKeyEvent(e);
+    }
+
+    static boolean fromPad(KeyEvent e) {
+        int s = e.getSource();
+        return (s & android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD
+                || (s & android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK
+                || (e.getFlags() & KeyEvent.FLAG_FALLBACK) != 0 && e.getDevice() != null && Pad.isPad(e.getDevice());
+    }
+
+    static boolean padKnownToGame(int deviceId) {
+        try { return org.libsdl.app.SDLControllerManager.isDeviceSDLJoystick(deviceId); } catch (Throwable t) { return true; }
     }
 
     /** Controller sticks and the D-pad (sent as motion by many controllers) drive the menu while it is open. */
@@ -209,6 +232,7 @@ public final class PlayActivity extends SDLActivity implements Engine.Listener {
             Pad.remember(e.getDevice());
             if (overlay.menuOpen()) Pad.padUsed(this);
             if (overlay.onPadMotionEvent(e)) return true;
+            if (!overlay.allowPadInput(e.getDevice())) return true;
         }
         return super.dispatchGenericMotionEvent(e);
     }

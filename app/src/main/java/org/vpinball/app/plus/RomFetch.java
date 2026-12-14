@@ -331,16 +331,42 @@ public final class RomFetch {
      * Gets every ROM any table in the library is missing (and the parent sets they need), one after another, in
      * the background. Used when a source is added or downloads are turned on. done gets a summary.
      */
-    public static void fetchMissingForLibrary(final Context c, final Done done) {
-        if (!enabled(c)) return;
+    public static void fetchMissingForLibrary(final Context c, final Done done) { fetchMissing(c, null, done); }
+
+    /**
+     * Gets every ROM the given tables (null = the whole library) are missing, and the parent sets those need, one after
+     * another, in the background. done always gets a summary (what was downloaded, what no source had, or why nothing
+     * was tried), on the main thread.
+     */
+    public static void fetchMissing(final Context c, final java.util.List<File> tables, final Done done) {
+        if (!enabled(c)) {
+            post(done, false, sources(c).isEmpty() ? "Add a ROM source in Settings ▸ ROM management to download missing ROMs."
+                    : "Turn on automatic ROM downloads in Settings ▸ ROM management to get missing ROMs.");
+            return;
+        }
         new Thread(new Runnable() { public void run() {
             java.util.LinkedHashSet<String> want = new java.util.LinkedHashSet<String>();
-            for (Vpx.Table t : Vpx.listTables(c)) {
-                java.util.List<String> roms = Meta.cachedRoms(c, t.vpx);
-                if (roms == null) roms = Meta.scanRoms(c, t.vpx);
-                if (roms != null) for (String r : roms) if (Vpx.romZip(c, r) == null) want.add(r.toLowerCase(Locale.US));
+            java.util.List<File> vpxs = new java.util.ArrayList<File>();
+            if (tables != null) vpxs.addAll(tables);
+            else for (Vpx.Table t : Vpx.listTables(c)) vpxs.add(t.vpx);
+            for (File vpx : vpxs) {
+                java.util.List<String> roms = Meta.cachedRoms(c, vpx);
+                if (roms == null) roms = Meta.scanRoms(c, vpx);
+                if (roms == null) continue;
+                for (String r : roms) {
+                    String rl = r.toLowerCase(Locale.US);
+                    if (Vpx.romZip(c, rl) == null) want.add(rl);
+                    else {
+                        // installed, but its parent set may be missing
+                        try {
+                            RomCheck.Result res = RomCheck.check(c, rl);
+                            if (res.status == RomCheck.PARENT_MISSING && res.parent != null) want.add(res.parent.toLowerCase(Locale.US));
+                        } catch (Exception ignored) {}
+                    }
+                }
             }
-            int got = 0, failed = 0;
+            if (want.isEmpty()) { post(done, true, "Your tables have every ROM they need."); return; }
+            java.util.List<String> got = new java.util.ArrayList<String>(), failed = new java.util.ArrayList<String>();
             java.util.List<String> queue = new java.util.ArrayList<String>(want);
             for (int i = 0; i < queue.size(); i++) {
                 String rom = queue.get(i);
@@ -348,15 +374,25 @@ public final class RomFetch {
                 try {
                     String err = downloadAndInstall(c, rom, null, true);
                     if (err == null) {
-                        got++;
-                        log(c, rom, true, "Downloaded for your library.");
+                        got.add(rom);
+                        log(c, rom, true, "Downloaded for your tables.");
                         RomCheck.Result res = RomCheck.check(c, rom);
-                        if (res.status == RomCheck.PARENT_MISSING && !queue.contains(res.parent)) queue.add(res.parent);
-                    } else { failed++; log(c, rom, false, err); }
-                } catch (Exception e) { failed++; }
+                        if (res.status == RomCheck.PARENT_MISSING && res.parent != null && !queue.contains(res.parent)) queue.add(res.parent);
+                    } else { failed.add(rom); log(c, rom, false, err); }
+                } catch (Exception e) { failed.add(rom); log(c, rom, false, String.valueOf(e.getMessage())); }
             }
-            if (got + failed > 0) post(done, failed == 0, got + (got == 1 ? " ROM" : " ROMs") + " downloaded for your tables" + (failed > 0 ? ", " + failed + " not found (see ROM history)." : "."));
-        } }, "RomLibrary").start();
+            StringBuilder m = new StringBuilder();
+            if (!got.isEmpty()) m.append("Downloaded ").append(join(got)).append(".");
+            if (!failed.isEmpty()) m.append(m.length() > 0 ? " " : "").append("Couldn't find ").append(join(failed))
+                    .append(" in your sources (details in ROM history). You can add the file yourself.");
+            post(done, failed.isEmpty(), m.toString());
+        } }, "RomFetchMissing").start();
+    }
+
+    static String join(java.util.List<String> l) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < l.size(); i++) sb.append(i == 0 ? "" : i == l.size() - 1 ? " and " : ", ").append(l.get(i)).append(".zip");
+        return sb.toString();
     }
 
     /** Settings ▸ Test: downloads and checks a ROM without installing it. Done gets the outcome. */

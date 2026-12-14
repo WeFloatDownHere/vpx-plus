@@ -274,10 +274,72 @@ public final class HomeActivity extends Activity {
         startActivityForResult(i, REQ_FOLDER);
     }
 
+    /**
+     * First start: the Visual Pinball Demo Table (from the Visual Pinball project itself, under its licence) goes into
+     * Tables, so there's something to play right away. It needs no ROM. Only once: if it's deleted it stays deleted.
+     */
+    void installDemoTable() {
+        if (Vpx.prefs(this).getBoolean("demoTableInstalled", false)) return;
+        File td = Vpx.tablesDir(this);
+        if (td == null || Vpx.root(this) == null) return;
+        try {
+            td.mkdirs();
+            File out = new File(td, "Visual Pinball Demo Table.vpx");
+            if (!out.exists()) {
+                File part = new File(out.getPath() + ".part");
+                Importer.copy(getAssets().open("bundled/Visual Pinball Demo Table.vpx"), part);
+                if (!part.renameTo(out)) part.delete();
+            }
+            Vpx.prefs(this).edit().putBoolean("demoTableInstalled", true).apply();
+        } catch (Exception ignored) {}
+    }
+
+    static final int REQ_TABLE_FILE = 7501;
+
+    /** "+ Add": pick tables (.vpx), packs (.zip / .rar), backglasses, ROMs… from the device; they're put in place. */
+    void pickTableFile() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try { startActivityForResult(i, REQ_TABLE_FILE); } catch (Exception e) { toast(this, "No file picker on this device."); }
+    }
+
+    void importPicked(Intent data) {
+        final List<android.net.Uri> uris = new ArrayList<android.net.Uri>();
+        if (data.getClipData() != null) for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri());
+        else if (data.getData() != null) uris.add(data.getData());
+        if (uris.isEmpty()) return;
+        toast(this, "Adding…");
+        io.execute(new Runnable() { public void run() {
+            Importer.Result sum = new Importer.Result();
+            File tmpDir = new File(getCacheDir(), "add");
+            tmpDir.mkdirs();
+            for (android.net.Uri u : uris) {
+                try {
+                    String name = Extras.clean(Extras.displayName(HomeActivity.this, u));
+                    File tmp = new File(tmpDir, name);
+                    Importer.copy(getContentResolver().openInputStream(u), tmp);
+                    Importer.Result r = Importer.importFile(tmp, Inbox.dest(HomeActivity.this), true);
+                    sum.tables += r.tables; sum.roms += r.roms; sum.extras += r.extras;
+                    sum.skipped.addAll(r.skipped);
+                    if (r.tables + r.roms + r.extras == 0) sum.skipped.add(name);
+                    tmp.delete();
+                } catch (Exception e) { sum.skipped.add(String.valueOf(e.getMessage())); }
+            }
+            final String msg = sum.tables + sum.roms + sum.extras == 0 ? "Nothing VPX Plus can use was in that file." : sum.summary();
+            ui.post(new Runnable() { public void run() {
+                toast(HomeActivity.this, msg);
+                show(0);
+            } });
+        } });
+    }
+
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (RomUi.onResult(this, req, res, data)) return;
         if (BallLook.onResult(this, req, res, data)) return;
+        if (req == REQ_TABLE_FILE) { if (res == RESULT_OK && data != null) importPicked(data); return; }
         if (req != REQ_FOLDER || res != RESULT_OK || data == null || data.getData() == null) return;
         File f = Vpx.treeUriToFile(data.getData());
         if (f == null) { toast(this, "That folder can't be used. Pick one on internal storage or an SD card."); return; }
@@ -303,6 +365,7 @@ public final class HomeActivity extends Activity {
         final Set<String> loading = new HashSet<String>();
         final Set<String> noArt = new HashSet<String>();
         volatile Set<String> romSet = new HashSet<String>();
+        boolean romCheckDone;
         String query = "", filter = Vpx.prefs(HomeActivity.this).getString("filter", "All");
         int sort = Vpx.prefs(HomeActivity.this).getInt("sort", 0);
         Adapter adapter;
@@ -357,6 +420,11 @@ public final class HomeActivity extends Activity {
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             slp.leftMargin = px(HomeActivity.this, 8);
             bar.addView(sortBtn, slp);
+            TextView addBtn = Ui.button(HomeActivity.this, "+ Add", true, new Runnable() { public void run() { pickTableFile(); } });
+            addBtn.setContentDescription("Add a table from this device");
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            alp.leftMargin = px(HomeActivity.this, 8);
+            bar.addView(addBtn, alp);
             col.addView(bar, fullWidth(HomeActivity.this, 10));
 
             HorizontalScrollView hs = new HorizontalScrollView(HomeActivity.this);
@@ -393,6 +461,7 @@ public final class HomeActivity extends Activity {
 
         void load() {
             io.execute(new Runnable() { public void run() {
+                installDemoTable();
                 // files dropped loose into the VPX Plus folder are put in place first
                 final String sorted = Inbox.sortLibraryFolder(HomeActivity.this);
                 if (sorted != null) ui.post(new Runnable() { public void run() { toast(HomeActivity.this, sorted); } });
@@ -449,24 +518,26 @@ public final class HomeActivity extends Activity {
         /** Background ROM detection so missing-ROM badges appear without opening each table. */
         void scanRoms() {
             final List<Vpx.Table> todo = new ArrayList<Vpx.Table>();
-            for (Vpx.Table t : all) if (Meta.cachedRom(HomeActivity.this, t.vpx) == null) todo.add(t);
-            if (todo.isEmpty()) return;
+            for (Vpx.Table t : all) if (Meta.cachedRoms(HomeActivity.this, t.vpx) == null) todo.add(t);
             io.execute(new Runnable() { public void run() {
+                boolean newMissing = false;
                 for (Vpx.Table t : todo) {
                     if (isFinishing()) return;
-                    final String r = Meta.scanRom(HomeActivity.this, t.vpx);
+                    Meta.scanRom(HomeActivity.this, t.vpx);
+                    List<String> rs = Meta.scanRoms(HomeActivity.this, t.vpx);
+                    if (rs != null) for (String r : rs) if (Vpx.romZip(HomeActivity.this, r) == null) newMissing = true;
                     ui.post(new Runnable() { public void run() { adapter.notifyDataSetChanged(); } });
-                    // a newly added table: get its ROM from the player's source when that is on
-                    if (r != null && r.length() > 0 && RomFetch.enabled(HomeActivity.this) && Vpx.romZip(HomeActivity.this, r) == null)
-                        RomFetch.fetch(HomeActivity.this, r, null, new RomFetch.Done() { public void done(boolean ok, String m) {
-                            if (isFinishing()) return;
-                            toast(HomeActivity.this, m);
-                            Set<String> rs = new HashSet<String>(romSet);
-                            if (ok) rs.add(r.toLowerCase(Locale.US));
-                            romSet = rs;
-                            adapter.notifyDataSetChanged();
-                        } });
                 }
+                // any table missing any ROM (newly added ones included): get them all from the player's sources
+                boolean anyMissing = newMissing;
+                if (!anyMissing && !romCheckDone) for (Vpx.Table t : all) if (needsRom(t)) { anyMissing = true; break; }
+                romCheckDone = true;
+                if (anyMissing && RomFetch.enabled(HomeActivity.this))
+                    RomFetch.fetchMissingForLibrary(HomeActivity.this, new RomFetch.Done() { public void done(boolean ok, String m) {
+                        if (isFinishing()) return;
+                        if (m != null) toast(HomeActivity.this, m);
+                        load();
+                    } });
             } });
         }
 
@@ -493,8 +564,14 @@ public final class HomeActivity extends Activity {
         }
 
         boolean needsRom(Vpx.Table t) {
-            String rom = Meta.cachedRom(HomeActivity.this, t.vpx);
-            return rom != null && rom.length() > 0 && !romSet.contains(rom.toLowerCase(Locale.US));
+            // every ROM the table names (some need two or more), not only the first
+            List<String> roms = Meta.cachedRoms(HomeActivity.this, t.vpx);
+            if (roms == null) {
+                String rom = Meta.cachedRom(HomeActivity.this, t.vpx);
+                return rom != null && rom.length() > 0 && !romSet.contains(rom.toLowerCase(Locale.US));
+            }
+            for (String r : roms) if (r.length() > 0 && !romSet.contains(r.toLowerCase(Locale.US))) return true;
+            return false;
         }
 
         void apply() {
@@ -540,6 +617,7 @@ public final class HomeActivity extends Activity {
                 File td = Vpx.tablesDir(HomeActivity.this);
                 c.addView(text(HomeActivity.this, "Find a table, download it (and its ROM), then come back here: VPX Plus puts everything in the right place.", 14, MUTE, false));
                 c.addView(Ui.button(HomeActivity.this, "Find tables", true, new Runnable() { public void run() { show(1); } }), fullWidth(HomeActivity.this, 12));
+                c.addView(Ui.button(HomeActivity.this, "Add a table from this device", false, new Runnable() { public void run() { pickTableFile(); } }), fullWidth(HomeActivity.this, 8));
                 c.addView(Ui.button(HomeActivity.this, "Send from a computer", false, new Runnable() { public void run() { show(3); } }), fullWidth(HomeActivity.this, 8));
                 empty.addView(c, fullWidth(HomeActivity.this, 16));
             } else if (shown.isEmpty()) {

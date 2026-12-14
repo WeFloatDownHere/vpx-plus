@@ -23,6 +23,9 @@ public final class RomUi {
     private static Runnable pendingAfter;
 
     /** Opens the phone's file picker for a ROM zip. wanted (may be null) is the ROM a table needs. */
+    /** Run after any ROM file is added (set by the table page, so its status updates). */
+    public static Runnable afterImport;
+
     public static void pickZip(Activity a, String wanted, Runnable after) {
         pendingWanted = wanted;
         pendingAfter = after;
@@ -55,6 +58,7 @@ public final class RomUi {
                 }
                 Ui.popup(a, "Add ROM", msg, null, "OK", null);
                 if (after != null) after.run();
+                if (afterImport != null) afterImport.run(); // the page that asked shows the new state
             } });
         } }, "RomImport").start();
     }
@@ -157,6 +161,20 @@ public final class RomUi {
                 "What's a ROM?", new Runnable() { public void run() { explain(a); } });
     }
 
+    /** The one-time notice before ROM downloads are used; then = what to do once agreed. */
+    static void agree(final Activity a, final Runnable then, final Runnable refresh) {
+        Ui.popup(a, "Before you use ROM downloads",
+                "VPX Plus doesn't provide ROMs, doesn't recommend any ROM website and has no connection with any source you add.\n\n"
+                        + "ROMs are copyrighted by the machines' makers. Only download ROMs you have the right to use, from a legal and reliable source. "
+                        + "You alone are responsible for the sources you enter and what you download from them.",
+                null, "I understand and agree", new Runnable() { public void run() {
+                    RomFetch.setAccepted(a);
+                    RomFetch.setEnabled(a, true);
+                    if (refresh != null) refresh.run();
+                    if (then != null) then.run();
+                } }, "Cancel", new Runnable() { public void run() { if (refresh != null) refresh.run(); } });
+    }
+
     // ------------------------------------------------------------------ Settings ▸ ROM management
     public static View settings(final Activity a, final Runnable refresh) {
         LinearLayout box = Ui.card(a);
@@ -166,16 +184,10 @@ public final class RomUi {
         box.addView(Ui.toggleRow(a, "Automatic ROM downloads", "When a table needs a ROM you don't have, get it from your sources below",
                 RomFetch.accepted(a) && Vpx.prefs(a).getBoolean("romDlOn", false), new Ui.ToggleListener() { public void set(boolean on) {
                     if (on && !RomFetch.accepted(a)) {
-                        Ui.popup(a, "Before you turn this on",
-                                "VPX Plus doesn't provide ROMs, doesn't recommend any ROM website and has no connection with any source you add.\n\n"
-                                        + "ROMs are copyrighted by the machines' makers. Only download ROMs you have the right to use, from a legal and reliable source. "
-                                        + "You alone are responsible for the sources you enter and what you download from them.",
-                                null, "I understand and agree", new Runnable() { public void run() {
-                                    RomFetch.setAccepted(a);
-                                    RomFetch.setEnabled(a, true);
-                                    if (refresh != null) refresh.run();
-                                    RomFetch.fetchMissingForLibrary(a, new RomFetch.Done() { public void done(boolean ok, String m) { if (!a.isFinishing()) Ui.toast(a, m); } });
-                                } }, "Cancel", new Runnable() { public void run() { if (refresh != null) refresh.run(); } });
+                        agree(a, new Runnable() { public void run() {
+                            if (!RomFetch.sources(a).isEmpty())
+                                RomFetch.fetchMissingForLibrary(a, new RomFetch.Done() { public void done(boolean ok, String m) { if (!a.isFinishing() && m != null) Ui.toast(a, m); } });
+                        } }, refresh);
                         return;
                     }
                     RomFetch.setEnabled(a, on);
@@ -207,11 +219,21 @@ public final class RomUi {
         url.setHint("https://…/{romname}.zip");
         box.addView(url, Ui.fullWidth(a, 8));
         box.addView(Ui.button(a, "Add source", true, new Runnable() { public void run() {
-            String err = RomFetch.addSource(a, url.getText().toString());
-            if (err != null) { Ui.toast(a, err); return; }
-            Ui.toast(a, "Source added. Getting any ROMs your tables are missing…");
-            refresh.run();
-            RomFetch.fetchMissingForLibrary(a, new RomFetch.Done() { public void done(boolean ok, String m) { if (!a.isFinishing()) Ui.toast(a, m); } });
+            final String typed = url.getText().toString();
+            final Runnable add = new Runnable() { public void run() {
+                String err = RomFetch.addSource(a, typed);
+                if (err != null) { Ui.toast(a, err); return; }
+                RomFetch.setEnabled(a, true); // a source is added to be used
+                Ui.toast(a, "Source added. Getting any ROMs your tables are missing…");
+                refresh.run();
+                RomFetch.fetchMissingForLibrary(a, new RomFetch.Done() { public void done(boolean ok, String m) { if (!a.isFinishing() && m != null) Ui.popup(a, "ROM downloads", m, null, "OK", null); } });
+            } };
+            if (RomFetch.accepted(a)) add.run();
+            else agree(a, add, refresh);
+        } }), Ui.fullWidth(a, 6));
+        box.addView(Ui.button(a, "Check sources again for missing ROMs", false, new Runnable() { public void run() {
+            Ui.toast(a, "Checking your sources…");
+            RomFetch.fetchMissingForLibrary(a, new RomFetch.Done() { public void done(boolean ok, String m) { if (!a.isFinishing() && m != null) Ui.popup(a, "ROM downloads", m, null, "OK", null); } });
         } }), Ui.fullWidth(a, 6));
 
         box.addView(Ui.divider(a), Ui.fullWidth(a, 12));
@@ -233,8 +255,7 @@ public final class RomUi {
     public static void explain(Activity a) {
         LinearLayout b = new LinearLayout(a);
         b.setOrientation(LinearLayout.VERTICAL);
-        b.addView(new RomChipView(a), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.px(a, 110)));
-        b.addView(Ui.text(a, "Real pinball machines from about 1977 on have a little computer inside. Its program lives on chips like this one: the ROM.", 15, Ui.INK, false), Ui.fullWidth(a, 10));
+        b.addView(Ui.text(a, "Real pinball machines from about 1977 on have a little computer inside. Its program lives on a chip: the ROM.", 15, Ui.INK, false), Ui.fullWidth(a, 4));
         b.addView(Ui.text(a, "VPX Plus runs a copy of that program, so the table plays, talks and keeps score exactly like the real machine.", 14, Ui.MUTE, false), Ui.fullWidth(a, 8));
         b.addView(Ui.text(a, "• Each machine has its own ROM file, a .zip named after it (like afm_113b.zip).\n• Keep it zipped, in the ROMs folder.\n• Older electro-mechanical tables and many original tables don't need one.", 14, Ui.MUTE, false), Ui.fullWidth(a, 8));
         Ui.popup(a, "What's a ROM?", null, b, "Got it", null);

@@ -16,7 +16,8 @@ import java.util.Locale;
 public final class PlayCounts {
     private PlayCounts() {}
 
-    public static boolean enabled(Context c) { return Vpx.prefs(c).getBoolean("sharePlays", true); }
+    /** Always on: only the table's name and +1 are sent, nothing about the player. */
+    public static boolean enabled(Context c) { return true; }
     public static void setEnabled(Context c, boolean on) { Vpx.prefs(c).edit().putBoolean("sharePlays", on).apply(); }
 
     static String docId(String name) {

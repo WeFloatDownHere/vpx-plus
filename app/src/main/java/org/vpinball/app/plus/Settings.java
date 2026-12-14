@@ -372,7 +372,6 @@ public final class Settings {
         Group g = new Group();
         g.title = "This table";
         g.items.add(tableItem("TableOverride", "Difficulty", "Difficulty", "Slope, flipper strength and ball scatter. 100% is the table's own setting.", "float", 0, 1, 0.01f, 1, true));
-        g.items.add(tableItem("TableOverride", "Exposure", "Brightness", "Overall brightness of this table.", "float", 0, 4, 0.01f, 1, true));
         out.add(g);
         for (Group src : groups(c)) {
             if (!src.title.equals("Sound")) continue;

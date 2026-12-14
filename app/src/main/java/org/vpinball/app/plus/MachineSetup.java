@@ -44,26 +44,88 @@ public final class MachineSetup {
         return rom != null && rom.length() > 0 && !Vpx.hasNvram(c, rom) && Vpx.romZip(c, rom) != null;
     }
 
-    /** Runs the setup for each ROM that needs it. Call off the main thread. Returns a short log. */
+    /** Set by run(): a ROM whose setup couldn't finish (no machine memory was written). */
+    public static volatile boolean lastRunFailed;
+
+    /**
+     * Runs the setup for each ROM that needs it. Call off the main thread. Returns a short log.
+     * 1. The ROM boots out of sight (on Williams WPC machines its "factory settings restored" message is acknowledged
+     *    with the coin door Cancel button, as an operator would), and PinMAME saves its memory.
+     * 2. Volume 25 and Free Play are written into that memory where the map's checksums check out.
+     * 3. The ROM boots out of sight once more with the change; if the machine didn't keep it (it treated the memory as
+     *    damaged and reset itself), the untouched memory from step 1 is put back and that ROM is never changed again.
+     */
     public static String run(Context c, List<String> roms) {
         StringBuilder log = new StringBuilder();
+        lastRunFailed = false;
         File pm = Vpx.activePinmame(c);
         if (pm == null || roms == null) return "";
         for (String rom : roms) {
             if (!needed(c, rom)) continue;
-            int st;
-            try { st = org.vpinball.app.jni.VPlusJNI.PrepareMachine(rom, pm.getAbsolutePath() + "/", 6000); }
-            catch (Throwable t) { st = -99; }
+            int st = prepare(pm, rom, 6000);
             log.append(rom).append(": run ").append(st);
-            if (st == 0) log.append(", ").append(patch(c, rom));
+            File nvf = Vpx.childCI(nvDir(c), rom + ".nv");
+            if (st != 0 || nvf == null) { lastRunFailed = true; log.append(", no memory written\n"); continue; }
+            if (Vpx.prefs(c).getBoolean("nvNoPatch:" + rom, false)) { log.append(", left as the machine made it\n"); continue; }
+            byte[] clean;
+            try { clean = RomCheck.readAll(new java.io.FileInputStream(nvf)); } catch (Exception e) { log.append('\n'); continue; }
+            String res = patch(c, rom);
+            log.append(", ").append(res);
+            if (res.startsWith("set")) {
+                // check the machine keeps the change
+                int st2 = prepare(pm, rom, 4000);
+                String kept = st2 == 0 ? verify(c, rom) : "not checked";
+                log.append(", check ").append(kept);
+                if (!"kept".equals(kept)) {
+                    writeFile(nvf, clean);
+                    Vpx.prefs(c).edit().putBoolean("nvNoPatch:" + rom, true).apply();
+                    log.append(", put back as the machine made it");
+                }
+            }
             log.append('\n');
         }
         return log.toString();
     }
 
+    static int prepare(File pm, String rom, int ms) {
+        try { return org.vpinball.app.jni.VPlusJNI.PrepareMachine(rom, pm.getAbsolutePath() + "/", ms); }
+        catch (Throwable t) { return -99; }
+    }
+
+    static void writeFile(File f, byte[] b) {
+        try {
+            File tmp = new File(f.getPath() + ".part");
+            FileOutputStream o = new FileOutputStream(tmp);
+            o.write(b);
+            o.close();
+            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f); }
+        } catch (Exception ignored) {}
+    }
+
+    /** After a second boot: are the volume / Free Play values still what was written? "kept", or what differs. */
+    static String verify(Context c, String rom) {
+        try {
+            JSONObject d = data(c);
+            JSONObject m = d.optJSONArray("maps").optJSONObject(d.optJSONObject("roms").optInt(rom));
+            JSONObject plat = d.optJSONObject("platforms").optJSONObject(m.optString("p"));
+            File nvf = Vpx.childCI(nvDir(c), rom + ".nv");
+            if (nvf == null) return "no memory";
+            Mem mem = new Mem(plat, RomCheck.readAll(new java.io.FileInputStream(nvf)));
+            JSONObject vol = m.optJSONObject("vol");
+            if (vol != null) {
+                int v = Math.max(vol.optInt("min"), Math.min(vol.optInt("max"), TARGET_VOLUME));
+                if (mem.readInt(vol.optInt("s"), vol.optInt("l", 1)) != v) return "volume reset";
+            }
+            JSONObject free = m.optJSONObject("free");
+            if (free != null && mem.readInt(free.optInt("s"), free.optInt("l", 1)) != free.optInt("v")) return "free play reset";
+            return "kept";
+        } catch (Exception e) { return "error"; }
+    }
+
     /** Deletes a ROM's machine memory so the setup runs again next time (Reset this machine). */
     public static boolean reset(Context c, String rom) {
         boolean any = false;
+        Vpx.prefs(c).edit().remove("nvNoPatch:" + rom).apply();
         for (File pm : Vpx.pinmameDirs(c)) {
             File nv = Vpx.childCI(Vpx.childCI(pm, "nvram"), rom + ".nv");
             if (nv != null && nv.delete()) any = true;
@@ -135,6 +197,17 @@ public final class MachineSetup {
         int get(int addr) { int p = pos(addr); return p < 0 || p >= nv.length ? -1 : nv[p] & 0xFF; }
 
         boolean set(int addr, int v) { int p = pos(addr); if (p < 0 || p >= nv.length) return false; nv[p] = (byte) v; return true; }
+
+        long readInt(int start, int len) {
+            long v = 0;
+            for (int i = 0; i < len; i++) {
+                int b = get(start + i);
+                if (b < 0) return -1;
+                int shift = little ? 8 * i : 8 * (len - 1 - i);
+                v |= ((long) b) << shift;
+            }
+            return v;
+        }
 
         boolean writeInt(int start, int len, int value, JSONArray mirrors) {
             for (int i = 0; i < len; i++) if (pos(start + i) < 0) return false;
